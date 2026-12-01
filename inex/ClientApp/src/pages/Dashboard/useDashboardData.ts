@@ -8,8 +8,9 @@ import { useGetCategoriesQuery } from "../../store/categories/categories-api";
 import { useGetTransactionsQuery, useGetTransactionsSummaryQuery } from "../../store/transactions/transactions-api";
 import { transactionsDefaultFilter } from "../../store/transactions/transactions-slice";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
-import { getAccountBalanceConversionResult, getBaseCurrencyEquivalent, getCashFlowConversionResult } from "../Transactions/transaction-ledger-utils";
-import { buildDashboardCategorySlices, buildDashboardTransactionFilter, hasSystemAncestor, type DashboardCategoryMode, type DashboardFlow, type DashboardCategorySlice } from "./dashboard-utils";
+import { getAccountBalanceConversionResult, getCashFlowConversionResult } from "../Transactions/transaction-ledger-utils";
+import { buildDashboardCategorySlices, buildDashboardTransactionFilter, type DashboardCategoryMode, type DashboardFlow, type DashboardCategorySlice } from "./dashboard-utils";
+import { convertCategoryActivity, getCategoryActivity } from "./dashboard-category-conversion";
 import { useDashboardMonth } from "./useDashboardMonth";
 import { useCurrentBalanceRates } from "./useCurrentBalanceRates";
 import { formatDashboardMoney } from "./dashboard-money";
@@ -88,11 +89,12 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
         ?? "";
     const categorySource = categoriesQuery.currentData ?? [];
     // System activity belongs to balances/transfer summaries, including its FX requirements.
-    const categoryTransactions = useMemo(() => {
-        const categoriesById = new Map((categoriesQuery.currentData ?? []).map((category) => [category.id, category]));
-        return hasReportingAccounts ? (categoryTransactionsQuery.currentData?.data ?? []).filter((transaction) =>
-            !hasSystemAncestor(categoriesById.get(transaction.categoryId) ?? { id: transaction.categoryId }, categoriesById)) : [];
-    }, [categoriesQuery.currentData, categoryTransactionsQuery.currentData, hasReportingAccounts]);
+    const categoryTransactions = useMemo(
+        () => hasReportingAccounts
+            ? getCategoryActivity(categoriesQuery.currentData ?? [], categoryTransactionsQuery.currentData?.data ?? [])
+            : [],
+        [categoriesQuery.currentData, categoryTransactionsQuery.currentData, hasReportingAccounts],
+    );
 
     const accountNeedsRate = accountBalances.some(
         (account) => account.value !== 0 && account.currency !== baseCurrency,
@@ -165,36 +167,10 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
     const internalTransfers = includeInternalTransfers && baseCurrency
         ? convertInternalTransferSummary(transferBuckets, baseCurrency, exchangeRates) : null;
 
-    const categoryConversion = useMemo(() => {
-        const rows: Array<{ id: number; value: number }> = [];
-        const missing: Record<DashboardFlow, string[]> = { income: [], expense: [] };
-
-        for (const transaction of categoryTransactions) {
-            const flow: DashboardFlow = transaction.amount >= 0 ? "income" : "expense";
-            let value = transaction.amount;
-            if (transaction.accountCurrency !== baseCurrency) {
-                const converted = getBaseCurrencyEquivalent(
-                    transaction.amount,
-                    transaction.accountCurrency,
-                    transaction.created,
-                    baseCurrency,
-                    exchangeRates,
-                );
-                if (!converted) {
-                    missing[flow].push(`${transaction.accountCurrency} (${dayjs(transaction.created).format("YYYY-MM-DD")})`);
-                    continue;
-                }
-                value = converted.value;
-            }
-            rows.push({ id: transaction.categoryId, value });
-        }
-
-        return {
-            rows,
-            incomeMissingRates: Array.from(new Set(missing.income)),
-            expenseMissingRates: Array.from(new Set(missing.expense)),
-        };
-    }, [baseCurrency, categoryTransactions, exchangeRates]);
+    const categoryConversion = useMemo(
+        () => convertCategoryActivity(categoryTransactions, baseCurrency, exchangeRates),
+        [baseCurrency, categoryTransactions, exchangeRates],
+    );
     const defaultParentIds = useMemo(() => {
         const singleParent = (flow: DashboardFlow) => {
             const parents = buildDashboardCategorySlices({

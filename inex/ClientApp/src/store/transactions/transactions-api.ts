@@ -23,6 +23,7 @@ export interface GetTransactionsArgs {
   page: number;
   filter: TransactionFilterParams;
   linkedUserId?: number | null;
+  sessionUserId?: number;
 }
 
 export type GetTransactionsSummaryArgs = TransactionFilterParams | {
@@ -272,6 +273,7 @@ export const transactionsApi = createApi({
             page: queryArgs.page,
             filter: normalizeTransactionFilterParams(queryArgs.filter),
             linkedUserId: queryArgs.linkedUserId ?? null,
+            sessionUserId: queryArgs.sessionUserId,
           }
         : { endpointName },
     }),

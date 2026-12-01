@@ -1,4 +1,5 @@
 import type { BudgetReportResponse } from "../../model/Report/BudgetReport";
+import type { TransactionResponse } from "../../model/Transaction/TransactionResponse";
 import type { CategoryExchangeRate } from "../../pages/Categories/categories.utils";
 import type { CategoryResponse } from "../../store/categories/categories-api";
 import type { AccountResponse } from "../../store/accounts/accounts-api";
@@ -16,7 +17,7 @@ export const reportsVisualFixtureMeta = {
   baseline: "Reports mockup parity",
   fixedNow: "2026-04-30T12:00:00.000Z",
   expectedBaseCurrency: "USD",
-  expectedReportCardCount: 3,
+  expectedReportCardCount: 4,
   expectedCategoryReportRows: 4,
   expectedBudgetReportRows: 5,
   expectedHistoryMonths: 12,
@@ -179,6 +180,29 @@ export const reportsVisualFixtureCategories: CategoryResponse[] = [
     systemCode: null,
   },
 ];
+
+export const reportsVisualFixtureOverviewTransactions: TransactionResponse[] = ([
+  [410, "2026-03-31T23:59:59", 301.25, "USD"],
+  [410, "2026-04-01T00:00:00", 2450.25, "USD"],
+  [402, "2026-04-15T00:00:00", -505.50, "USD"],
+  [403, "2026-04-17T13:20:00", -56, "USD"],
+  [402, "2026-04-20T17:00:00", 20, "USD"],
+  [405, "2026-04-20T23:59:59", -1450, "USD"],
+  [409, "2026-04-21T12:00:00", 1000, "USD"],
+  [406, "2026-04-30T15:00:00", -80, "PLN"],
+  [411, "2026-04-30T23:59:59", 750, "USD"],
+] as const).map(([categoryId, created, amount, accountCurrency], index) => ({
+  id: index + 1, categoryId, created, amount, accountCurrency, accountId: accountCurrency === "PLN" ? 102 : 101,
+  comment: null, tags: [], refs: [],
+}));
+
+export const reportsVisualFixtureLinkedOverviewTransactions: TransactionResponse[] = ([
+  [1410, "2026-04-05T10:40:00", 650, "PLN"],
+  [1402, "2026-04-18T18:20:00", -150.75, "PLN"],
+] as const).map(([categoryId, created, amount, accountCurrency], index) => ({
+  id: index + 1001, categoryId, created, amount, accountCurrency, accountId: 103,
+  comment: null, tags: [], refs: [],
+}));
 
 export const reportsVisualFixtureCategoryReport: CategoryReportResponse = {
   data: [

@@ -11,6 +11,8 @@ import { InExButton } from "../components/primitives";
 import { useGetAccountsQuery } from "../store/accounts/accounts-api";
 import { useAppSelector } from "../store/hooks";
 import apiClient from "../utils/apiClient";
+import FinancialOverviewPeriodControls from "./Reports/FinancialOverviewPeriodControls";
+import { readOverviewPeriod, type OverviewPeriod } from "./Reports/financial-overview-period";
 import "./Reports/reports.css";
 
 export interface ReportsHubContext {
@@ -18,6 +20,7 @@ export interface ReportsHubContext {
     periodLabel: string;
     historyYear: number;
     reportMonth: Dayjs;
+    overviewPeriod?: OverviewPeriod;
 }
 
 interface UserAccountSummary {
@@ -49,16 +52,19 @@ const Reports = () => {
     ));
     const isLinkedMode = selectedLinkedUserId !== null;
     const selectedLinkedUserIdRef = useRef(selectedLinkedUserId);
+    const normalizedPath = location.pathname.replace(/\/+$/, "").toLowerCase() || "/";
+    const isOverview = normalizedPath === "/reports/overview";
     const activeAccountsQuery = useGetAccountsQuery(
         selectedLinkedUserId === null
             ? "active"
             : { mode: "active", linkedUserId: selectedLinkedUserId },
+        { skip: isOverview },
     );
     const activeAccounts = activeAccountsQuery.currentData ?? [];
-    const normalizedPath = location.pathname.replace(/\/+$/, "").toLowerCase() || "/";
 
     const reportTitles: Record<string, string> = {
         "/reports": t("reports.title"),
+        "/reports/overview": t("reports.overview.title"),
         "/reports/category": t("reports.categoryReport"),
         "/reports/budget": t("reports.budgetReport"),
         "/reports/history": t("reports.historyReport"),
@@ -71,6 +77,7 @@ const Reports = () => {
     const isCategory = normalizedPath === "/reports/category";
     const { selectedYear, selectedMonth } = useAppSelector((state) => state.budgetReport);
     const searchParams = new URLSearchParams(location.search);
+    const overviewPeriod = isOverview ? readOverviewPeriod(searchParams) : undefined;
     const interval = searchParams.get("interval");
     const reportMonth = useMemo(() => {
         const requestedMonth = interval ? dayjs(interval, dateFormat) : null;
@@ -199,7 +206,7 @@ const Reports = () => {
         </div>
     ) : (
         <div className={isHistory ? "reports-drill-actions cash-flow-actions" : "reports-drill-actions"}>
-            <DatePicker
+            {overviewPeriod ? <FinancialOverviewPeriodControls period={overviewPeriod} /> : <DatePicker
                 picker={isHistory ? "year" : "month"}
                 value={isHistory ? dayjs().year(historyYear) : reportMonth.isValid() ? reportMonth : null}
                 format={isHistory ? "YYYY" : dateFormat}
@@ -211,7 +218,7 @@ const Reports = () => {
                 allowClear={false}
                 inputReadOnly
                 aria-label={t(isHistory ? "reports.yearControl" : "reports.monthControl")}
-            />
+            />}
             <InExButton
                 kind="ghost"
                 icon={<ArrowLeft size={16} aria-hidden="true" />}
@@ -224,7 +231,7 @@ const Reports = () => {
 
     return (
         <>
-            <BasicPage frame="analytics" title={title} subtitle={isHub ? t("reports.subtitleHub") : isHistory || isCategory ? undefined : t("reports.subtitleDrilldown")} extra={extra}>
+            <BasicPage frame="analytics" title={title} subtitle={isHub ? t("reports.subtitleHub") : isHistory || isCategory || isOverview ? undefined : t("reports.subtitleDrilldown")} extra={extra}>
                 <div className="reports-route">
                     {isLinkedMode ? (
                         <Alert
@@ -236,7 +243,7 @@ const Reports = () => {
                             type="info"
                         />
                     ) : null}
-                    <Outlet context={{ period: hubPeriod, periodLabel, historyYear, reportMonth } satisfies ReportsHubContext} />
+                    <Outlet context={{ period: hubPeriod, periodLabel, historyYear, reportMonth, overviewPeriod } satisfies ReportsHubContext} />
                 </div>
             </BasicPage>
             <Modal

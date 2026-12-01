@@ -602,7 +602,12 @@ export async function runBrowserState({
 
   client = await createPage(browser.port, async (message) => {
     if (message.method === "Fetch.requestPaused") {
-      await handlePausedRequest(message.params, client, apiHandler, appOrigin);
+      try {
+        await handlePausedRequest(message.params, client, apiHandler, appOrigin);
+      } catch (error) {
+        // Navigation can cancel the request before Chrome accepts the interception response.
+        if (!(error instanceof Error && /^Invalid InterceptionId\.?:/.test(error.message))) throw error;
+      }
     }
     if (message.method === "Runtime.consoleAPICalled") {
       consoleMessages.push(message.params.args.map((arg) => arg.value).filter(Boolean).join(" "));

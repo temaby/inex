@@ -6,23 +6,30 @@ import type { AppDispatch, RootState } from "../index";
 import type { ExchangeRateItem } from "./rates-slice";
 
 // Shared request behavior for independently scoped consumers; this does not mutate Redux caches.
+export const requestCachedRatesForRange = async (
+  startDate: string,
+  endDate: string,
+  linkedUserId?: number | null,
+): Promise<ExchangeRateItem[]> => {
+  const { data } = await apiClient.get("/exchange/rates/cached", {
+    params: { startDate, endDate, linkedUserId: linkedUserId ?? undefined },
+  });
+  return data.data || [];
+};
+
 export const requestRatesForRange = async (
   startDate: string,
   endDate: string,
   linkedUserId?: number | null,
 ): Promise<ExchangeRateItem[]> => {
   const params = { startDate, endDate, linkedUserId: linkedUserId ?? undefined };
-  if (linkedUserId != null) {
-    const { data } = await apiClient.get("/exchange/rates/cached", { params });
-    return data.data || [];
-  }
+  if (linkedUserId != null) return requestCachedRatesForRange(startDate, endDate, linkedUserId);
   try {
     const { data } = await apiClient.get("/exchange/rates/range", { params });
     return data.data || [];
   } catch {
     // Synchronization can fail after writing useful rates; retain whatever is cached.
-    const { data } = await apiClient.get("/exchange/rates/cached", { params });
-    return data.data || [];
+    return requestCachedRatesForRange(startDate, endDate, linkedUserId);
   }
 };
 
@@ -58,10 +65,8 @@ export const fetchCachedRatesForRange = (
     dispatch(ratesActions.beginCachedRates({ key }));
 
     try {
-      const { data } = await apiClient.get("/exchange/rates/cached", {
-        params: { startDate, endDate, linkedUserId: linkedUserId ?? undefined },
-      });
-      dispatch(ratesActions.setCachedRates({ key, items: data.data || [] }));
+      const items = await requestCachedRatesForRange(startDate, endDate, linkedUserId);
+      dispatch(ratesActions.setCachedRates({ key, items }));
     } catch (error) {
       dispatch(ratesActions.setCachedRatesError({
         key,

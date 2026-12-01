@@ -27,6 +27,7 @@ const Budgets = React.lazy(() => import('./pages/Budgets'));
 const Dashboard = React.lazy(() => import('./pages/Dashboard'));
 const Reports = React.lazy(() => import('./pages/Reports'));
 const ReportCategory = React.lazy(() => import("./pages/Reports/ReportCategory"));
+const ReportFinancialOverview = React.lazy(() => import("./pages/Reports/ReportFinancialOverview"));
 const ReportBudgetSpending = React.lazy(() => import("./pages/Reports/ReportBudgetSpending"));
 const ReportMonthlyHistory = React.lazy(() => import("./pages/Reports/ReportMonthlyHistory"));
 const ReportList = React.lazy(() => import("./pages/Reports/ReportList"));
@@ -115,6 +116,7 @@ const App = () => {
                 <Route path="/profile" element={<Profile />} />
                 <Route path="/reports" element={<Reports />}>
                     <Route index element={<ReportList />} />
+                    <Route path="overview" element={<ReportFinancialOverview />} />
                     <Route path="category" element={<ReportCategory />} />
                     <Route path="budget" element={<ReportBudgetSpending />} />
                     <Route path="history" element={<ReportMonthlyHistory />} />

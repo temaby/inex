@@ -167,7 +167,7 @@
 .visual-dashboard-flow__row [aria-hidden="true"] { white-space: normal !important; flex-wrap: wrap; overflow-wrap: anywhere; }
 .visual-dashboard-flow__track { height: 14px; background: var(--bg-muted); border-radius: var(--radius-pill); display: block; grid-column: 1 / -1; overflow: hidden; }
 .visual-dashboard-flow__track > span { background: var(--income-500); border-radius: inherit; display: block; height: 100%; transition: width var(--dur-2) var(--ease-standard); }
-.visual-dashboard-flow__row--expense .visual-dashboard-flow__track > span { background: #ed8b75; }
+.visual-dashboard-flow__track--expense > span { background: #ed8b75; }
 .visual-dashboard-flow__row:disabled { cursor: default; }
 .visual-dashboard-result { background: var(--bg-muted); border-radius: 18px; display: flex; align-items: center; gap: 12px; padding: 16px; min-width: 0; }
 .visual-dashboard-result__icon { display: flex; color: var(--fg-2); }

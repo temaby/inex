@@ -32,8 +32,42 @@ const defaultViewportHeight = 900;
 const yearEnd = "2026-12-31T12:00:00.000Z";
 const timezoneId = "Europe/Warsaw";
 const chartMonthCount = (state) => state.chartMonths ?? 4;
+const overviewRoute = "/reports/overview";
+const isOverview = (state) => state.name.startsWith("overview-");
 
 const states = [
+  ...[1440, 1024, 390, 360].map((width) => ({
+    name: `overview-${width}`,
+    screenshot: `overview-${width}.png`,
+    viewport: { width, height: defaultViewportHeight },
+    scenario: width === 360 ? "russian" : "populated",
+    language: width === 360 ? "ru" : "en",
+    routePath: width === 1440 ? "/reports" : overviewRoute,
+    interaction: width === 1440 ? "open-overview" : undefined,
+  })),
+  ...[390, 360].map((width) => ({
+    name: `overview-calendar-${width}`,
+    screenshot: `overview-calendar-${width}.png`,
+    viewport: { width, height: defaultViewportHeight },
+    scenario: width === 360 ? "russian" : "populated",
+    language: width === 360 ? "ru" : "en",
+    routePath: overviewRoute,
+    interaction: "open-overview-calendar",
+  })),
+  ...[
+    ["custom", 390, "populated", "", "custom-overview-period"],
+    ["preset", 1440, "populated", "", "select-overview-preset"],
+    ["linked", 1440, "linked", "", "select-linked-account"],
+    ["empty", 390, "populated", "?start=2026-03-01&end=2026-03-02"],
+    ["missing-rates", 1440, "overview-missing-rates", ""],
+  ].map(([name, width, scenario, query, interaction]) => ({
+    name: `overview-${name}-${width}`,
+    screenshot: `overview-${name}-${width}.png`,
+    viewport: { width, height: defaultViewportHeight },
+    scenario,
+    routePath: overviewRoute + query,
+    interaction,
+  })),
   ...["category", "budget", "history"].flatMap((report) =>
     [1440, 1024, 390, 360].map((width) => ({
       name: `${report}-typography-${width}`,
@@ -223,7 +257,7 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
     requestLog,
     unhandledApiRequests,
     scenarioRef,
-    handleRequest: ({ url, method, scenario }) => {
+    handleRequest: async ({ url, method, scenario }) => {
       if (url.pathname === "/api/auth/refresh" && method === "POST") {
         return jsonResponse({ accessToken: "visual-qa-token", expiresIn: 3600 });
       }
@@ -253,10 +287,25 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
         return jsonResponse({ data: fixture.reportsVisualFixtureAccounts });
       }
       if (url.pathname.startsWith("/api/exchange/rates/") && method === "GET") {
-        return jsonResponse({ data: fixture.reportsVisualFixtureRates });
+        return jsonResponse({ data: scenario === "overview-missing-rates" ? [] : fixture.reportsVisualFixtureRates });
       }
       if (url.pathname === "/api/categories" && method === "GET") {
-        return jsonResponse({ data: fixture.reportsVisualFixtureCategories });
+        const categories = fixture.reportsVisualFixtureCategories;
+        const isScopedOverview = scenario === "linked" && scenarioRef.overview && url.searchParams.get("linkedUserId") === "2";
+        return jsonResponse({ data: isScopedOverview
+          ? categories.map((category) => ({
+            ...category, id: category.id + 1000, parentId: category.parentId == null ? null : category.parentId + 1000,
+          }))
+          : categories });
+      }
+      if (url.pathname === "/api/transactions" && method === "GET") {
+        const startDate = url.searchParams.get("startDate");
+        const endDate = url.searchParams.get("endDate");
+        const transactions = url.searchParams.get("linkedUserId") === "2"
+          ? fixture.reportsVisualFixtureLinkedOverviewTransactions : fixture.reportsVisualFixtureOverviewTransactions;
+        if (startDate === "2026-04-15T00:00:00") await wait(500);
+        const data = transactions.filter(({ created }) => created >= startDate && created <= endDate);
+        return jsonResponse({ data, metadata: { totalItems: data.length } });
       }
       if (url.pathname === "/api/reports/category" && method === "GET") {
         const report = fixture.reportsVisualFixtureCategoryReport;
@@ -330,6 +379,50 @@ function selectedMonthIndex(state) {
 }
 
 async function applyInteraction(client, state) {
+  if (state.interaction === "open-overview") {
+    await evaluate(client, "[...document.querySelectorAll('.reports-hub-card')].find((card) => card.querySelector('h3').textContent === 'Financial Overview').click()");
+    await waitFor(client, "location.pathname === '/reports/overview'");
+    await waitForOverviewReady(client);
+    return;
+  }
+  if (state.interaction === "open-overview-calendar") {
+    await evaluate(client, "document.querySelector('.overview-period__range input').click()");
+    await waitFor(client, "Boolean(document.querySelector('.overview-period-popup:not(.ant-picker-dropdown-hidden)'))");
+    return;
+  }
+  if (state.interaction === "select-overview-preset") {
+    await selectOverviewPreset(client, "Previous month");
+    await waitFor(client, "location.search === '?period=previousMonth'");
+    await waitForOverviewReady(client);
+    return;
+  }
+  if (state.interaction === "custom-overview-period") {
+    await selectOverviewPreset(client, "Custom range");
+    await waitFor(client, "Boolean(document.querySelector('.overview-period-popup .ant-picker-cell[title=\"2026-04-15\"]'))");
+    await waitFor(client, "document.activeElement === document.querySelector('.overview-period__range input')");
+    await clickOverviewDate(client, "2026-04-15");
+    try {
+      await waitFor(client, "document.activeElement === document.querySelectorAll('.overview-period__range input')[1]", 2000);
+    } catch {
+      const selection = await evaluate(client, `({
+        path: location.search,
+        element: document.activeElement?.outerHTML.slice(0, 500),
+        values: [...document.querySelectorAll(".overview-period__range input")].map((input) => input.value),
+      })`);
+      throw new Error("Selecting the start date did not focus the end date: " + JSON.stringify(selection));
+    }
+    await clickOverviewDate(client, "2026-04-20");
+    await waitFor(client, "location.search === '?start=2026-04-15&end=2026-04-20'");
+    await waitFor(client, "Boolean(document.querySelector('.overview-loading')) && !document.querySelector('.report-summary')");
+    await waitForOverviewReady(client);
+    await evaluate(client, "document.querySelector('[data-category-key=\"401\"]').click()");
+    await waitFor(client, "document.querySelector('[data-qa=\"visual-expense-context\"]')?.textContent === 'Living'");
+    const share = await evaluate(client, "document.querySelector('[data-category-key=\"402\"] .visual-dashboard-legend__percentage').textContent");
+    if (share !== "25.1%") throw new Error("Expense drilldown did not retain the period expense denominator");
+    await evaluate(client, "[...document.querySelectorAll('.visual-dashboard-category-controls button')].find((button) => button.textContent === 'Subcategories').click()");
+    await waitFor(client, "document.querySelector('[data-category-key=\"402\"] .visual-dashboard-legend__name')?.textContent === 'Living / Groceries' && !document.querySelector('[data-qa=\"visual-expense-context\"]')");
+    return;
+  }
   if (state.interaction === "expand-category") {
     await evaluate(client, "document.querySelector('.category-report__toggle[aria-label=\"Expand Living\"]').click()");
     await waitFor(client, "document.querySelector('.category-report__toggle[aria-expanded=true]') && document.querySelectorAll('.category-report .ant-table-row-level-1').length === 3");
@@ -419,6 +512,7 @@ async function applyInteraction(client, state) {
       return true;
     })()`);
     await waitFor(client, "document.body.innerText.includes(\"Linked QA's financial workspace\") && document.body.innerText.includes('read-only mode')");
+    if (isOverview(state)) await waitForOverviewReady(client);
     return;
   }
 
@@ -452,7 +546,39 @@ async function applyInteraction(client, state) {
   await wait(250);
 }
 
+async function selectOverviewPreset(client, label) {
+  await evaluate(client, `document.querySelector('.overview-period__preset .ant-select-selector')
+    .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
+  await waitFor(client, "Boolean(document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option'))");
+  await evaluate(client, `[...document.querySelectorAll('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')]
+    .find((option) => option.textContent.trim() === ${JSON.stringify(label)}).click()`);
+}
+
+async function clickOverviewDate(client, date) {
+  const getDatePoint = `(() => {
+    const cell = [...document.querySelectorAll('.overview-period-popup:not(.ant-picker-dropdown-hidden) .ant-picker-cell-in-view')]
+      .find((candidate) => candidate.title === ${JSON.stringify(date)});
+    if (!cell) return null;
+    const rect = cell.getBoundingClientRect();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    return document.elementFromPoint(x, y)?.closest(".ant-picker-cell") === cell ? { x, y } : null;
+  })()`;
+  await waitFor(client, `Boolean(${getDatePoint})`);
+  const point = await evaluate(client, getDatePoint);
+  await client.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
+  await client.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
+}
+
+async function waitForOverviewReady(client) {
+  await waitFor(client, "Boolean(document.querySelector('.financial-overview .report-summary'))");
+}
+
 async function waitForReportsReady(client, state) {
+  if (state.routePath.startsWith(overviewRoute)) {
+    await waitForOverviewReady(client);
+    return;
+  }
   if (state.routePath.startsWith("/reports/history")) {
     await waitFor(client, `(() => {
       const plot = document.querySelector('.cash-flow-chart__plot');
@@ -466,7 +592,7 @@ async function waitForReportsReady(client, state) {
   }
   if (state.language === "ru") {
     await waitFor(client, state.routePath === "/reports"
-      ? "document.querySelectorAll('.reports-hub-card').length === 3"
+      ? "document.querySelectorAll('.reports-hub-card').length === 4"
       : "Boolean(document.querySelector('.report-accessible-summary'))");
     return;
   }
@@ -495,6 +621,42 @@ async function waitForReportsReady(client, state) {
 }
 
 async function collectMetrics(client, state, apiRequestCount) {
+  const overview = isOverview(state) ? await evaluate(client, `(() => {
+    const withinViewport = (element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= -1 && rect.right <= innerWidth + 1 && rect.top >= -1 && rect.bottom <= innerHeight + 1;
+    };
+    const controls = [...document.querySelectorAll('.overview-period__preset, .overview-period__range')];
+    const popup = document.querySelector('.overview-period-popup:not(.ant-picker-dropdown-hidden) .ant-picker-panel-container');
+    const cards = [...document.querySelectorAll('.overview-distributions > section')];
+    const legend = [...document.querySelectorAll('.overview-distributions .visual-dashboard-legend > li > button')];
+    const centerLabels = [...document.querySelectorAll('.overview-distributions .visual-dashboard-donut__center > span:first-child')];
+    const series = [...document.querySelectorAll('.overview-comparison [data-qa="visual-flow-bar"]')];
+    return {
+      hasOverviewTitle: /Financial Overview|Финансовый обзор/.test(document.querySelector("h1")?.textContent ?? ""),
+      controlsFit: controls.length === 2 && controls.every(withinViewport),
+      popupFit: popup ? withinViewport(popup) : null,
+      query: location.search,
+      dates: [...document.querySelectorAll('.overview-period__range input')].map((input) => input.value),
+      summary: [...document.querySelectorAll('.financial-overview .report-summary dd')].map((value) => value.textContent.replace(/\\s+/g, ' ').trim()),
+      cards: cards.map((card) => ({
+        top: card.getBoundingClientRect().top,
+        left: card.getBoundingClientRect().left,
+        right: card.getBoundingClientRect().right,
+      })),
+      donuts: cards.filter((card) => !!card.querySelector('.recharts-sector')).length,
+      bars: series.map((bar) => ({ width: parseFloat(bar.style.width), color: getComputedStyle(bar).backgroundColor })),
+      legendsFit: legend.every((row) => row.scrollWidth <= row.clientWidth + 1),
+      donutLabelsFit: centerLabels.every((label) => label.scrollHeight <= label.clientHeight + 1),
+      amountCount: legend.filter((row) => row.querySelector('.visual-dashboard-legend__amount')?.textContent).length,
+      shareCount: legend.filter((row) => row.querySelector('.visual-dashboard-legend__percentage')?.textContent.includes('%')).length,
+      expenseEmpty: !!document.querySelector('.overview-distributions .visual-dashboard-empty'),
+      incomeEmpty: !!document.querySelector('.overview-distributions .visual-dashboard-income__empty'),
+      rateWarning: document.querySelector('.financial-overview .ant-alert-warning')?.textContent,
+      accountBalancesVisible: !!document.querySelector('[data-qa="visual-money"]'),
+    };
+  })()`) : null;
+
   await evaluate(client, "window.scrollTo(0, document.documentElement.scrollHeight)");
   await wait(150);
 
@@ -690,17 +852,20 @@ async function collectMetrics(client, state, apiRequestCount) {
     timezoneId,
     interaction: state.interaction ?? null,
     ...metrics,
+    ...(overview ? { overview } : {}),
   };
 }
 
 function runState(args) {
   const { state } = args;
+  args.scenarioRef.overview = isOverview(state);
   return runBrowserState({
     ...args,
     state: {
       ...state,
       timezoneId,
-      screenshotMode: state.routePath.startsWith("/reports/history") && state.viewport.width >= 1024 ? "viewport" : undefined,
+      screenshotMode: state.interaction === "open-overview-calendar"
+        || (state.routePath.startsWith("/reports/history") && state.viewport.width >= 1024) ? "viewport" : undefined,
     },
     routePath: state.routePath,
     initScript: fixedDateInitScript(state.fixedNow ?? args.fixture.reportsVisualFixtureMeta.fixedNow, state.language ?? "en"),
@@ -710,9 +875,65 @@ function runState(args) {
   });
 }
 
+function collectOverviewFailures(state) {
+  const failures = [];
+  const { overview } = state;
+  const check = (condition, message) => { if (!condition) failures.push(state.name + ": " + message); };
+  const isCustom = state.interaction === "custom-overview-period";
+  const isPrevious = state.interaction === "select-overview-preset";
+  const isLinked = state.scenario === "linked";
+  const isMissing = state.scenario === "overview-missing-rates";
+  const isEmpty = state.name === "overview-empty-390";
+  const isRussian = state.scenario === "russian";
+  const [start, end] = isCustom ? ["2026-04-15", "2026-04-20"]
+    : isPrevious ? ["2026-03-01", "2026-03-31"]
+      : isEmpty ? ["2026-03-01", "2026-03-02"] : ["2026-04-01", "2026-04-30"];
+  const expectedTotals = isCustom ? ["20.00 USD", "2,011.50 USD", "-1,991.50 USD"]
+    : isPrevious ? ["301.25 USD", "0.00 USD", "+301.25 USD"]
+      : isLinked ? ["650.00 PLN", "150.75 PLN", "+499.25 PLN"]
+        : isEmpty ? ["0.00 USD", "0.00 USD", "0.00 USD"]
+          : isMissing ? ["3,220.25 USD", "Unavailable", "Unavailable"]
+            : isRussian ? ["3 220,25 USD", "2 031,50 USD", "+1 188,75 USD"]
+              : ["3,220.25 USD", "2,031.50 USD", "+1,188.75 USD"];
+  check(overview?.hasOverviewTitle && !overview.accountBalancesVisible, "missing title or the report displays present-day balances");
+  check(overview?.controlsFit, "period controls do not fit the viewport");
+  if (state.interaction === "open-overview-calendar") check(overview?.popupFit, "calendar popup does not fit the viewport");
+  check(overview?.dates.join() === [start, end].join(), "selected range differs from the input dates");
+  check(state.summaryBarCount === 1 && state.summaryMetricCount === 3 && !state.overflowingSummaryMetrics, "expected one unified summary with three unobstructed metrics");
+  check(overview?.summary.join() === expectedTotals.join(), "wrong period amounts (" + overview?.summary.join(" | ") + ")");
+  const [expenseCard, incomeCard] = overview?.cards ?? [];
+  check(expenseCard && incomeCard && (state.viewport.width > 768
+    ? Math.abs(expenseCard.top - incomeCard.top) < 1 && expenseCard.right < incomeCard.left
+    : Math.abs(expenseCard.left - incomeCard.left) < 1 && expenseCard.top < incomeCard.top), "category cards use the wrong responsive layout");
+  check(overview?.legendsFit && overview?.amountCount === overview?.shareCount, "category legend amounts and percentage shares do not fit or are missing");
+  check(overview?.donutLabelsFit, "a donut center label is clipped");
+  check(overview?.donuts === (isEmpty ? 0 : isPrevious || isMissing ? 1 : 2), "wrong number of category donuts");
+  check(overview?.expenseEmpty === (isEmpty || isPrevious) && overview?.incomeEmpty === isEmpty, "incorrect empty state");
+  if (isMissing) check(overview.rateWarning?.includes("PLN"), "missing exchange rate warning");
+  if (isEmpty || isMissing) check(!overview?.bars.length, "comparison bars shown without complete activity");
+  else {
+    const [income, expense] = overview?.bars ?? [];
+    check(overview?.bars.length === 2 && Math.abs(Math.max(income.width, expense.width) - 100) < 0.01
+      && income.color !== expense.color, "comparison bars do not use a shared scale and distinct colors");
+  }
+  const transactions = state.requestLog.filter((request) => request.startsWith("GET /transactions?"));
+  const latest = new URL(transactions.at(-1)?.replace("GET ", "") ?? "/", "https://fixture.test").searchParams;
+  check(latest.get("mode") === "active" && latest.get("startDate") === start + "T00:00:00" && latest.get("endDate") === end + "T23:59:59",
+    "the last activity request did not include both calendar-day boundaries");
+  check(latest.get("linkedUserId") === (isLinked ? "2" : null), "activity request used the wrong workspace");
+  check(transactions.length === (isCustom || isPrevious || isLinked ? 2 : 1), "unexpected repeat activity requests");
+  check(!state.requestLog.some((request) => /GET \/(?:accounts\/details|transactions\/summary)/.test(request)), "requested current balances or a redundant summary");
+  if (isLinked) check(state.readOnlyNoticeVisible && state.requestLog.includes("GET /categories?mode=ALL&linkedUserId=2"), "missing linked workspace authorization context");
+  return failures;
+}
+
 function collectAdditionalFailures(stateResults) {
   const failures = [];
   for (const state of stateResults) {
+    if (isOverview(state)) {
+      failures.push(...collectOverviewFailures(state));
+      continue;
+    }
     if (state.routePath.startsWith("/reports/")) {
       if (state.drilldownHeaderButtons !== 1 || !state.headerControlsAligned) {
         failures.push(`${state.name}: the period picker and All reports button must share one header row`);
@@ -796,7 +1017,7 @@ function collectAdditionalFailures(stateResults) {
       if (state.scenario === "russian" && !/янв/i.test(chart.localizedMonths)) failures.push(`${state.name}: chart months are not localized`);
     }
   }
-  for (const state of stateResults.filter((candidate) => candidate.scenario === "linked")) {
+  for (const state of stateResults.filter((candidate) => candidate.scenario === "linked" && !isOverview(candidate))) {
     if (!state.linkedSelectorVisible) failures.push(`${state.name}: linked-account selector is not visible`);
     if (!state.readOnlyNoticeVisible) failures.push(`${state.name}: linked read-only notice is not visible`);
 
@@ -819,6 +1040,7 @@ function collectAdditionalFailures(stateResults) {
     }
   }
 
+  if (stateResults.every(isOverview)) return failures;
   const configuredExport = stateResults.find((state) => state.name === "hub-configure-single-account-export-1440");
   if (!configuredExport) {
     return [...failures, "Configured account export visual QA state is missing"];
