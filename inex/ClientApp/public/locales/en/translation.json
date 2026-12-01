@@ -180,10 +180,6 @@
       "usernameRejected": "Username is unavailable or invalid.",
       "currentPasswordIncorrect": "Current password is incorrect.",
       "newPasswordRejected": "New password does not meet the password requirements."
-    },
-    "visualDashboard": {
-      "label": "New dashboard",
-      "description": "Try a brighter, more visual home page. Saved immediately on this browser."
     }
   },
   "language": {
@@ -195,61 +191,29 @@
     "subtitle": "Your current financial position",
     "addTransaction": "Add transaction",
     "balance": {
-      "title": "Available",
       "amountLabel": "Balance",
       "loading": "Loading account balances",
       "error": "Could not load account balances",
-      "empty": "No accounts are selected for the overview.",
       "manageAccounts": "Choose accounts",
       "metadata_one": "{{count}} account · rates as of {{date}}",
       "metadata_other": "{{count}} accounts · rates as of {{date}}"
     },
-    "accounts": {
-      "title": "Accounts",
-      "open": "Choose accounts",
-      "showAll": "Show all {{count}} accounts",
-      "showLess": "Show fewer accounts"
-    },
     "cashFlow": {
-      "title": "Income and expenses",
-      "period": "{{period}}",
       "loading": "Loading cash flow",
       "error": "Could not load cash flow",
       "income": "Income",
       "expenses": "Expenses",
-      "summaryTitle": "Income and expense totals",
-      "noActivity": "No activity this month",
-      "noActivityHint": "Add a transaction to start the current-month view.",
-      "incomeOnly": "No expenses are recorded for this account scope.",
-      "expenseOnly": "No income is recorded for this account scope."
+      "summaryTitle": "Income and expense totals"
     },
     "categories": {
-      "sectionEyebrow": "Where money moves",
-      "sectionTitle": "Categories this month",
-      "eyebrow": "Category split",
-      "expenseTitle": "Expenses",
-      "incomeTitle": "Income",
-      "level": "Starting level",
-      "parent": "Parents",
-      "child": "Children",
-      "parentContext": "Select a category to see its children",
-      "childContext": "All child categories with parent context",
-      "childrenOf": "Inside {{category}}",
-      "backToParents": "Back to parent categories",
       "loading": "Loading categories",
       "error": "Could not load category breakdown",
-      "amount": "Amount",
-      "visible": "segments",
       "expenseSummary": "Expense categories",
       "incomeSummary": "Income categories",
-      "expenseEmpty": "No categorized expenses this month",
-      "incomeEmpty": "No categorized income this month",
       "other": "Other"
     },
     "unavailable": {
       "title": "Total unavailable",
-      "short": "Unavailable",
-      "rates": "A cached exchange rate is missing for: {{currencies}}.",
       "retry": "Retry rates"
     },
     "visual": {

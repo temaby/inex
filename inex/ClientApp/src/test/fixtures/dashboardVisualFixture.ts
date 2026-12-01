@@ -6,23 +6,7 @@ import type { TransactionSummaryResult } from "../../store/transactions/transact
 import type { TransactionResponse } from "../../model/Transaction/TransactionResponse";
 
 export const dashboardVisualFixtureMeta = {
-  dataMode: "fixture",
-  locale: "en",
-  baseline: "Dashboard compact aligned top cards",
   fixedNow: "2026-04-30T12:00:00.000Z",
-  expectedBaseCurrency: "USD",
-  expectedPanelCount: 4,
-  expectedPanelOrder: [
-    "dashboard-position",
-    "dashboard-cash-flow",
-    "dashboard-expense-categories",
-    "dashboard-income-categories",
-  ],
-  expectedVisibleAccountCount: 7,
-  expectedCollapsedDesktopAccountCount: 5,
-  expectedCollapsedMobileAccountCount: 3,
-  expectedChartCount: 3,
-  nonApplicableStates: ["drawer-open", "expanded-row", "budget-summary", "net-worth-history"],
 } as const;
 
 export const dashboardVisualFixtureAccounts: AccountResponse[] = [

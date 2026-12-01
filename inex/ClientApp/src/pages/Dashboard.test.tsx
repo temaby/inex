@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fetchRatesForRange, requestRatesForRange } from "../store/rates/rates-action";
 import type { ExchangeRateItem } from "../store/rates/rates-slice";
-import Dashboard, { DASHBOARD_EXPENSE_COLORS, DASHBOARD_INCOME_COLORS } from "./Dashboard";
+import Dashboard from "./Dashboard";
 
 // Family requests have separate coverage; avoid initializing the application store in personal-view fixtures.
 vi.mock("../utils/apiClient", () => ({ default: vi.fn() }));
@@ -193,11 +193,7 @@ describe("Dashboard", () => {
     expect(screen.queryByText(/net worth/i)).not.toBeInTheDocument();
   });
 
-  it.each([
-    { variant: "classic", linkedUserId: null }, { variant: "classic", linkedUserId: 2 },
-    { variant: "visual", linkedUserId: null }, { variant: "visual", linkedUserId: 2 },
-  ])("keeps reports and drill-down usable without favorite wallets: %j", ({ variant, linkedUserId }) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", variant);
+  it.each([null, 2])("keeps reports and drill-down usable without favorite wallets in workspace %s", (linkedUserId) => {
     linkedState.linkedAccount.selectedLinkedUserId = linkedUserId;
     apiMocks.accounts.mockReturnValue({ currentData: [
       { id: 1, name: "Not displayed USD", isEnabled: true, isFavourite: false, currency: "USD" },
@@ -220,23 +216,16 @@ describe("Dashboard", () => {
     expect(apiMocks.transactions).toHaveBeenCalledWith(expect.objectContaining({
       linkedUserId, filter: expect.objectContaining({ accountIds: [1, 2] }),
     }), { skip: false });
-    expect(screen.getAllByText(variant === "visual" ? "dashboard.visual.favoritesEmpty" : "dashboard.balance.empty").length).toBeGreaterThan(0);
+    expect(screen.getByText("dashboard.visual.favoritesEmpty")).toBeInTheDocument();
     expect(container.querySelector('[data-qa="visual-favorite-accounts"]')).not.toBeInTheDocument();
-    if (variant === "visual") {
-      expect(container.querySelector('[data-qa="visual-balance-total"]')).not.toBeInTheDocument();
-      expect(container.querySelectorAll('[data-qa="visual-account-bar"] button')).toHaveLength(0);
-    } else {
-      expect(screen.queryByText("Not displayed USD")).not.toBeInTheDocument();
-      expect(screen.queryByText("Hidden USD")).not.toBeInTheDocument();
-    }
+    expect(container.querySelector('[data-qa="visual-balance-total"]')).not.toBeInTheDocument();
+    expect(container.querySelectorAll('[data-qa="visual-account-bar"] button')).toHaveLength(0);
     expect(screen.queryByText("Closed USD")).not.toBeInTheDocument();
-    const expense = container.querySelector<HTMLElement>(variant === "visual"
-      ? '[data-qa="visual-expenses"]' : '[data-qa="dashboard-expense-categories"]')!;
-    expect(expense).toHaveTextContent(variant === "visual" ? "USD 750" : "USD -750");
+    const expense = container.querySelector<HTMLElement>('[data-qa="visual-expenses"]')!;
+    expect(expense).toHaveTextContent("USD 750");
     fireEvent.click(within(expense).getByRole("button", { name: /Food|selectCategory/ }));
     expect(apiMocks.navigate).toHaveBeenLastCalledWith(expect.stringMatching(/accountIds:1,2;categoryIds:10;.*type:expense;/));
-    const flowButton = container.querySelector<HTMLButtonElement>(variant === "visual"
-      ? '[data-flow="expense"]' : '.dashboard-cash-flow-summary button:last-child')!;
+    const flowButton = container.querySelector<HTMLButtonElement>('[data-flow="expense"]')!;
     expect(flowButton).toBeEnabled();
     expect(flowButton).toHaveTextContent("USD -750");
     fireEvent.click(flowButton);
@@ -260,7 +249,6 @@ describe("Dashboard", () => {
   });
 
   it.each([null, 2])("keeps historical reports and current wallet conversions independent in scope %s", async (linkedUserId) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     linkedState.linkedAccount.selectedLinkedUserId = linkedUserId;
     apiMocks.search = new URLSearchParams("keep=yes&month=2024-02");
     apiMocks.accounts.mockReturnValue({ currentData: [{ id: 1, name: "PLN account", isEnabled: true, isFavourite: true, currency: "PLN" }], isLoading: false, isError: false });
@@ -300,7 +288,6 @@ describe("Dashboard", () => {
   });
 
   it("keeps historical native reports usable when current balance rates fail and retries only balance rates", async () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.search = new URLSearchParams("month=2024-02");
     apiMocks.accounts.mockReturnValue({ currentData: [{ id: 1, name: "Euro", currency: "EUR", isEnabled: true, isFavourite: true }], isLoading: false, isError: false });
     apiMocks.accountSummaries.mockReturnValue({ currentData: [{ id: 1, name: "Euro", currency: "EUR", value: 10 }], isLoading: false, isError: false });
@@ -333,116 +320,21 @@ describe("Dashboard", () => {
     expect(fetchRatesForRange).toHaveBeenCalledTimes(3);
   });
 
-  it("renders four panels in the mobile reading order and combines balance with accounts", () => {
+  it.each([null, "classic", "visual"])("renders the redesigned dashboard with stored preference %s", (preference) => {
+    if (preference !== null) localStorage.setItem("inex.dashboard.variant.user-1", preference);
     const { container } = render(<Dashboard />);
 
-    const panels = Array.from(container.querySelectorAll<HTMLElement>(".dashboard-panel"));
-    expect(panels).toHaveLength(4);
-    expect(panels.map((panel) => panel.dataset.qa)).toEqual([
-      "dashboard-position",
-      "dashboard-cash-flow",
-      "dashboard-expense-categories",
-      "dashboard-income-categories",
-    ]);
-
-    const positionPanel = container.querySelector<HTMLElement>('[data-qa="dashboard-position"]');
-    expect(positionPanel).not.toBeNull();
-    expect(positionPanel?.querySelector('[data-qa="dashboard-balance"]')).not.toBeNull();
-    expect(positionPanel?.querySelector('[data-qa="dashboard-accounts"]')).not.toBeNull();
-    expect(positionPanel).toHaveTextContent("Visible USD");
-  });
-
-  it("uses distinct varied palettes for income and expense composition", () => {
-    expect(new Set(DASHBOARD_EXPENSE_COLORS).size).toBe(DASHBOARD_EXPENSE_COLORS.length);
-    expect(new Set(DASHBOARD_INCOME_COLORS).size).toBe(DASHBOARD_INCOME_COLORS.length);
-    expect(DASHBOARD_EXPENSE_COLORS.some((color) => ["#D97706", "#F59E0B"].includes(color))).toBe(true);
-    expect(DASHBOARD_INCOME_COLORS.some((color) => ["#2478D0", "#6D5BD0"].includes(color))).toBe(true);
-    expect(DASHBOARD_EXPENSE_COLORS.filter((color) => DASHBOARD_INCOME_COLORS.includes(color))).toEqual([]);
-  });
-
-  it("keeps compact account limits while pinning negative balances to explicit sign and color semantics", () => {
-    const accounts = Array.from({ length: 7 }, (_, index) => ({
-      id: index + 1,
-      name: `Account ${index + 1}`,
-      isEnabled: true,
-      isFavourite: true,
-      currency: "USD",
-    }));
-    apiMocks.accounts.mockReturnValue({ currentData: accounts, isLoading: false, isError: false });
-    apiMocks.accountSummaries.mockReturnValue({
-      currentData: accounts.map((account, index) => ({
-        ...account,
-        value: index === 5 ? -10000 : (index + 1) * 100,
-      })),
-      isLoading: false,
-      isError: false,
-    });
-
-    const { container } = render(<Dashboard />);
-    const rows = Array.from(container.querySelectorAll<HTMLElement>(".dashboard-account-list__item"));
-    const aggregate = container.querySelector<HTMLElement>(".dashboard-balance-total [data-kind]");
-
-    expect(rows).toHaveLength(7);
-    expect(rows[5]).not.toHaveClass("dashboard-account-list__item--mobile-collapsible");
-    expect(rows[5]).not.toHaveClass("dashboard-account-list__item--desktop-collapsible");
-    expect(rows[6]).toHaveClass("dashboard-account-list__item--desktop-collapsible");
-    expect(rows[5].querySelector("[data-signage]"))
-      .toHaveAttribute("data-signage", "negative-only");
-    expect(rows[5].querySelector("[data-kind]"))
-      .toHaveAttribute("data-kind", "expense");
-    expect(rows[5].querySelector("[data-accessible-label]"))
-      .toHaveAttribute("data-accessible-label", "dashboard.balance.amountLabel");
-    expect(rows[0].querySelector("[data-kind]"))
-      .toHaveAttribute("data-kind", "neutral");
-    expect(rows[0].querySelector("[data-locale]"))
-      .toHaveAttribute("data-locale", "en");
-    expect(aggregate).toHaveAttribute("data-kind", "expense");
-    expect(aggregate).toHaveAttribute("data-signage", "negative-only");
-    expect(aggregate).toHaveAttribute("data-accessible-label", "dashboard.balance.amountLabel");
-
-    const accountList = container.querySelector<HTMLElement>(".dashboard-account-list");
-    const toggle = container.querySelector<HTMLButtonElement>(".dashboard-account-list__toggle");
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(toggle).toHaveAttribute("aria-controls", accountList?.id);
-    fireEvent.click(toggle!);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(container.querySelector(".dashboard-account-list"))
-      .toHaveClass("dashboard-account-list--expanded");
-  });
-
-  it("renders concise top-card headers and places cash-flow totals before the chart", () => {
-    const { container } = render(<Dashboard />);
-    const position = container.querySelector<HTMLElement>('[data-qa="dashboard-position"]');
-    const cashFlow = container.querySelector<HTMLElement>('[data-qa="dashboard-cash-flow"]');
-    const summary = cashFlow?.querySelector(".dashboard-cash-flow-summary");
-    const chart = cashFlow?.querySelector(".dashboard-cash-flow-chart");
-
-    expect(position?.querySelectorAll(".dashboard-panel__eyebrow")).toHaveLength(0);
-    expect(cashFlow?.querySelectorAll(".dashboard-panel__eyebrow")).toHaveLength(0);
-    expect(position?.querySelector(".dashboard-panel__header svg")).toBeNull();
-    expect(cashFlow?.querySelector(".dashboard-panel__header svg")).toBeNull();
-    expect(summary?.compareDocumentPosition(chart!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  });
-
-  it("switches the mounted route immediately and preserves classic as the default", () => {
-    const { container } = render(<Dashboard />);
-    expect(container.querySelector(".dashboard-grid")).toBeInTheDocument();
-    expect(container.querySelector('[data-qa="visual-dashboard"]')).not.toBeInTheDocument();
-    act(() => {
-      localStorage.setItem("inex.dashboard.variant.user-1", "visual");
-      window.dispatchEvent(new StorageEvent("storage", { key: "inex.dashboard.variant.user-1" }));
-    });
+    expect(screen.getByRole("heading", { name: "dashboard.title" })).toBeInTheDocument();
     expect(container.querySelector('[data-qa="visual-dashboard"]')).toBeInTheDocument();
-    expect(container.querySelector(".dashboard-grid")).not.toBeInTheDocument();
-    act(() => {
-      localStorage.setItem("inex.dashboard.variant.user-1", "classic");
-      window.dispatchEvent(new StorageEvent("storage", { key: "inex.dashboard.variant.user-1" }));
-    });
-    expect(container.querySelector(".dashboard-grid")).toBeInTheDocument();
+    expect([...container.querySelectorAll<HTMLElement>(".visual-dashboard-card")].map((panel) => panel.dataset.qa))
+      .toEqual(["visual-expenses", "visual-money", "visual-income", "visual-flow"]);
+    expect(screen.getByRole("button", { name: "dashboard.visual.previousMonth" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "dashboard.addTransaction" }));
+    expect(apiMocks.navigate).toHaveBeenLastCalledWith("/transactions?create=true");
   });
 
   it("keeps the shared page subtitle and uses concise accessible category and account wording", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const { container } = render(<Dashboard />);
     expect(screen.getByText("dashboard.subtitle")).toBeInTheDocument();
     expect(screen.queryByText("dashboard.categories.level")).not.toBeInTheDocument();
@@ -456,8 +348,7 @@ describe("Dashboard", () => {
     expect(container.querySelector('[data-qa="visual-balance-total"]')).toHaveAttribute("data-accessible-label", "dashboard.visual.totalBalance");
   });
 
-  it.each(["classic", "visual"])("applies summary precision consistently in %s and preserves inspection detail", (variant) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", variant);
+  it("applies summary precision consistently and preserves inspection detail", () => {
     const account = { id: 1, name: "Wallet", currency: "USD", isEnabled: true, isFavourite: true, value: 12.68 };
     apiMocks.accounts.mockReturnValue({ currentData: [account], isLoading: false, isError: false });
     apiMocks.accountSummaries.mockReturnValue({ currentData: [account], isLoading: false, isError: false });
@@ -472,22 +363,18 @@ describe("Dashboard", () => {
     const summaries = container.querySelectorAll('[data-fraction-digits]');
     expect(summaries.length).toBeGreaterThan(4);
     summaries.forEach((amount) => expect(amount).toHaveAttribute("data-fraction-digits", "0"));
-    if (variant === "visual") {
-      fireEvent.mouseEnter(container.querySelector('[data-category-key="category-1"]') ?? container.querySelector('[data-category-key]')!);
-      expect(container.querySelector('[data-qa="visual-expense-total"]')).toHaveAttribute("data-fraction-digits", "2");
-      fireEvent.click(container.querySelector('[data-qa="visual-account-bar"] button')!);
-      expect(container.querySelector('[data-qa="visual-account-selection"] [data-fraction-digits]')).toHaveAttribute("data-fraction-digits", "2");
-    }
+    fireEvent.mouseEnter(container.querySelector('[data-category-key="category-1"]') ?? container.querySelector('[data-category-key]')!);
+    expect(container.querySelector('[data-qa="visual-expense-total"]')).toHaveAttribute("data-fraction-digits", "2");
+    fireEvent.click(container.querySelector('[data-qa="visual-account-bar"] button')!);
+    expect(container.querySelector('[data-qa="visual-account-selection"] [data-fraction-digits]')).toHaveAttribute("data-fraction-digits", "2");
   });
 
-  it.each(["classic", "visual"])("keeps sub-unit balances fractional in %s", (variant) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", variant);
+  it("keeps sub-unit balances fractional", () => {
     apiMocks.accountSummaries.mockReturnValue({ currentData: [
       { id: 1, name: "Visible USD", currency: "USD", isEnabled: true, isFavourite: true, value: -0.42 },
     ], isLoading: false, isError: false });
     const { container } = render(<Dashboard />);
-    const balance = container.querySelector('[data-qa="visual-balance-total"]')
-      ?? container.querySelector('.dashboard-balance-total [data-fraction-digits]');
+    const balance = container.querySelector('[data-qa="visual-balance-total"]');
     expect(balance).toHaveAttribute("data-fraction-digits", "2");
     expect(balance).toHaveAttribute("data-signage", "negative-only");
     expect(balance).toHaveTextContent("USD -0.42");
@@ -503,7 +390,6 @@ describe("Dashboard", () => {
     [1.5, -1.49, "resultPositive", "$1", "100%", "99.33333333333333%"],
     [0.42, -0.2, "resultPositive", "$0.22", "100%", "47.61904761904762%"],
   ])("renders common-scale flow and result for income %s / expenses %s", (income, expense, result, delta, incomeWidth, expenseWidth) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const summary = apiMocks.transactionSummary().currentData;
     apiMocks.transactionSummary.mockReturnValue({
       currentData: { ...summary, currentScope: { ...summary.currentScope, cashFlowBuckets: [{ currency: "USD", date: "2026-09-01", income, expense }] } },
@@ -524,7 +410,6 @@ describe("Dashboard", () => {
   });
 
   it.each([0, 1, 2, 4, 5, 10])("adapts visual income to %s categories without losing amounts", (count) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const categories = Array.from({ length: count }, (_, index) => ({ id: 200 + index, name: `Income ${index}`, parentId: null }));
     apiMocks.categories.mockReturnValue({ currentData: categories, isLoading: false, isError: false });
     apiMocks.transactions.mockReturnValue({ currentData: { data: categories.map((category, index) => ({
@@ -559,7 +444,6 @@ describe("Dashboard", () => {
   });
 
   it("inspects income with pointer precedence, restores focused details and then restores the total", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [
       { id: 200, name: "Salary", parentId: null }, { id: 210, name: "Bonus", parentId: null },
     ], isLoading: false, isError: false });
@@ -594,7 +478,6 @@ describe("Dashboard", () => {
   });
 
   it("inspects expanded Other income members and preserves their scoped navigation", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const categories = Array.from({ length: 6 }, (_, index) => ({ id: 200 + index, name: `Income ${index}`, parentId: null }));
     apiMocks.categories.mockReturnValue({ currentData: categories, isLoading: false, isError: false });
     apiMocks.transactions.mockReturnValue({ currentData: { data: categories.map((category, index) => ({
@@ -624,7 +507,6 @@ describe("Dashboard", () => {
   });
 
   it("preserves tiny income share formatting and clears inspected details after data changes", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [
       { id: 200, name: "Salary", parentId: null }, { id: 210, name: "Interest", parentId: null },
     ], isLoading: false, isError: false });
@@ -648,7 +530,6 @@ describe("Dashboard", () => {
   });
 
   it("keeps the single income summary ringless and reveals cents on focus or hover", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [{ id: 200, name: "Salary", parentId: null }], isLoading: false, isError: false });
     apiMocks.transactions.mockReturnValue({ currentData: { data: [
       { categoryId: 200, accountCurrency: "USD", amount: 500.68, created: "2026-09-01" },
@@ -672,7 +553,6 @@ describe("Dashboard", () => {
   });
 
   it("defaults a single income parent to children and restores focus after an explicit drill-down", async () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [
       { id: 200, name: "Work", parentId: null },
       { id: 201, name: "Salary", parentId: 200 },
@@ -708,7 +588,6 @@ describe("Dashboard", () => {
   });
 
   it("applies the default independently after data loads and preserves explicit parent selection until workspace changes", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [
       { id: 10, name: "Food", parentId: null }, { id: 11, name: "Groceries", parentId: 10 },
       { id: 20, name: "Home", parentId: null }, { id: 21, name: "Rent", parentId: 20 },
@@ -740,7 +619,6 @@ describe("Dashboard", () => {
   });
 
   it("keeps income gross flows and hierarchy separate from receiving wallets and system categories", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [
       { id: 200, name: "Work", parentId: null }, { id: 201, name: "Salary", parentId: 200 },
       { id: 300, name: "Transfers", parentId: null, isSystem: true },
@@ -761,7 +639,6 @@ describe("Dashboard", () => {
   });
 
   it("withholds partial income when its dated currency conversion is missing", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [{ id: 200, name: "Salary", parentId: null }], isLoading: false, isError: false });
     apiMocks.transactions.mockReturnValue({ currentData: { data: [
       { categoryId: 200, accountCurrency: "USD", amount: 500, created: "2026-09-01" },
@@ -786,7 +663,6 @@ describe("Dashboard", () => {
   });
 
   it("renders one expense category, highlights it and opens the existing scoped transaction link", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [{ id: 10, name: "Food", parentId: null }], isLoading: false, isError: false });
     apiMocks.transactions.mockReturnValue({ currentData: { data: [{ categoryId: 10, accountCurrency: "USD", amount: -750, created: "2026-09-01" }] }, isLoading: false, isError: false });
     const { container } = render(<Dashboard />);
@@ -802,7 +678,6 @@ describe("Dashboard", () => {
   });
 
   it("shows expense details on hover and focus, restores focused details after pointer exit, and resets to the total", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [
       { id: 10, name: "Food", parentId: null }, { id: 20, name: "Home", parentId: null },
     ], isLoading: false, isError: false });
@@ -837,7 +712,6 @@ describe("Dashboard", () => {
   });
 
   it("clears inspected expense details when displayed data changes", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [{ id: 10, name: "Food", parentId: null }], isLoading: false, isError: false });
     apiMocks.transactions.mockReturnValue({ currentData: { data: [{ categoryId: 10, accountCurrency: "USD", amount: -750, created: "2026-09-01" }] }, isLoading: false, isError: false });
     const { container, rerender } = render(<Dashboard />);
@@ -850,7 +724,6 @@ describe("Dashboard", () => {
   });
 
   it("inspects expanded Other expenses while highlighting the grouped segment and retaining member navigation", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const categories = Array.from({ length: 10 }, (_, index) => ({ id: 100 + index, name: `Expense ${index}`, parentId: null }));
     apiMocks.categories.mockReturnValue({ currentData: categories, isLoading: false, isError: false });
     apiMocks.transactions.mockReturnValue({ currentData: { data: categories.map((category, index) => ({
@@ -883,7 +756,6 @@ describe("Dashboard", () => {
   });
 
   it("drills into parent categories, returns with Escape, and supports child mode", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.categories.mockReturnValue({ currentData: [{ id: 10, name: "Food", parentId: null }, { id: 11, name: "Groceries", parentId: 10 }], isLoading: false, isError: false });
     apiMocks.transactions.mockReturnValue({ currentData: { data: [{ categoryId: 11, accountCurrency: "USD", amount: -750, created: "2026-09-01" }] }, isLoading: false, isError: false });
     const { container } = render(<Dashboard />);
@@ -900,7 +772,6 @@ describe("Dashboard", () => {
   });
 
   it("keeps empty categories gentle and shows five native favorite rows", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const accounts = Array.from({ length: 5 }, (_, index) => ({ id: index + 1, name: `Wallet ${index}`, currency: "USD", isEnabled: true, isFavourite: true, value: 100 }));
     apiMocks.accounts.mockReturnValue({ currentData: accounts, isLoading: false, isError: false });
     apiMocks.accountSummaries.mockReturnValue({ currentData: accounts, isLoading: false, isError: false });
@@ -912,7 +783,6 @@ describe("Dashboard", () => {
   });
 
   it("uses converted wallet proportions while retaining each wallet's original currency", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const accounts = [
       { id: 1, name: "Dollar", currency: "USD", isEnabled: true, isFavourite: true, value: 100 },
       { id: 2, name: "Zloty", currency: "PLN", isEnabled: true, isFavourite: true, value: 400 },
@@ -932,7 +802,6 @@ describe("Dashboard", () => {
   });
 
   it.each([[-100, "negativeBalancesHint"], [0, "zeroBalancesHint"]])("does not draw misleading wallet shares for %s", (value, hint) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const account = { id: 1, name: "Visible USD", currency: "USD", value, isEnabled: true, isFavourite: true };
     apiMocks.accounts.mockReturnValue({ currentData: [account], isLoading: false, isError: false });
     apiMocks.accountSummaries.mockReturnValue({ currentData: [account], isLoading: false, isError: false });
@@ -946,7 +815,6 @@ describe("Dashboard", () => {
     { isLoading: false, isFetching: true, isError: false },
     { isLoading: false, isFetching: false, isError: true },
   ])("does not present zeros while account scope is unknown: %j", (status) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.accounts.mockReturnValue({ currentData: undefined, ...status });
     apiMocks.transactionSummary.mockReturnValue({ currentData: undefined, isLoading: false, isError: false });
     const { container } = render(<Dashboard />);
@@ -959,7 +827,6 @@ describe("Dashboard", () => {
   });
 
   it("prevents flow links without active reporting accounts from navigating to unrestricted transactions", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.accounts.mockReturnValue({ currentData: [], isLoading: false, isError: false });
     apiMocks.accountSummaries.mockReturnValue({ currentData: [], isLoading: false, isError: false });
     apiMocks.transactionSummary.mockReturnValue({ currentData: undefined, isLoading: false, isError: false });
@@ -974,7 +841,6 @@ describe("Dashboard", () => {
   });
 
   it("keeps a balance scope transition pending until current summaries arrive", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.accountSummaries.mockReturnValue({ currentData: undefined, isLoading: false, isFetching: true, isError: false });
     const { container } = render(<Dashboard />);
     const moneyCard = container.querySelector('[data-qa="visual-money"]') as HTMLElement;
@@ -984,7 +850,6 @@ describe("Dashboard", () => {
   });
 
   it("keeps debt in the net total, excludes it from positive shares and links to all accounts", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const accounts = Array.from({ length: 4 }, (_, index) => ({ id: index + 1, name: `Wallet ${index}`, currency: "USD", isEnabled: true, isFavourite: true, value: index === 3 ? -50 : 100 }));
     apiMocks.accounts.mockReturnValue({ currentData: accounts, isLoading: false, isError: false });
     apiMocks.accountSummaries.mockReturnValue({ currentData: accounts, isLoading: false, isError: false });
@@ -999,7 +864,6 @@ describe("Dashboard", () => {
   });
 
   it.each([0, 1, 4, 5, 8])("lists only up to five explicit eligible favorites when %s exist", (count) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const favorites = Array.from({ length: count }, (_, index) => ({
       id: index + 1, name: `Favorite ${index + 1}`, currency: "USD", isEnabled: true, isFavourite: true, value: (index + 1) * 10,
     }));
@@ -1026,7 +890,6 @@ describe("Dashboard", () => {
   });
 
   it.each([null, 2])("removes a deselected overview account from totals and selection in workspace %s", (linkedUserId) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     linkedState.linkedAccount.selectedLinkedUserId = linkedUserId;
     const accounts = [
       { id: 1, name: "Visible USD", currency: "USD", isEnabled: true, isFavourite: true, value: 100 },
@@ -1063,7 +926,6 @@ describe("Dashboard", () => {
   });
 
   it("selects visible segments including an account beyond the five-row limit without changing the list, and clears with a control or Escape", async () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const accounts = Array.from({ length: 7 }, (_, index) => ({
       id: index + 1, name: `Wallet ${index + 1}`, currency: "USD", isEnabled: true, isFavourite: true, value: (index + 1) * 100,
     }));
@@ -1107,7 +969,6 @@ describe("Dashboard", () => {
   });
 
   it("keeps colors stable across sorting and shares them between favorite rows and selected details", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const accounts = [
       { id: 1, name: "One", currency: "USD", isEnabled: true, isFavourite: true, value: 100 },
       { id: 2, name: "Two", currency: "USD", isEnabled: true, isFavourite: true, value: 200 },
@@ -1128,7 +989,6 @@ describe("Dashboard", () => {
   });
 
   it("uses current favorite metadata and breaks equal-balance ties by ID", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const accounts = [
       { id: 3, name: "Three", currency: "USD", isEnabled: true, isFavourite: true, value: 100 },
       { id: 1, name: "One", currency: "USD", isEnabled: true, isFavourite: false, value: 1000 },
@@ -1141,7 +1001,6 @@ describe("Dashboard", () => {
   });
 
   it("keeps tiny segments proportional and keyboard accessible", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const accounts = [
       { id: 1, name: "Large", currency: "USD", isEnabled: true, isFavourite: true, value: 99999.99 },
       { id: 2, name: "Tiny", currency: "USD", isEnabled: true, isFavourite: true, value: 0.01 },
@@ -1161,7 +1020,6 @@ describe("Dashboard", () => {
   });
 
   it("clears selected details after workspace changes or account removal", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const { container, rerender } = render(<Dashboard />);
     const select = () => fireEvent.click(container.querySelector('[data-qa="visual-account-bar"] [data-account-id="1"]')!);
     select();
@@ -1176,7 +1034,6 @@ describe("Dashboard", () => {
   });
 
   it("preserves the selected account across a temporary balance refresh", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const ready = apiMocks.accountSummaries();
     const { container, rerender } = render(<Dashboard />);
     fireEvent.click(container.querySelector('[data-qa="visual-account-bar"] [data-account-id="1"]')!);
@@ -1190,7 +1047,6 @@ describe("Dashboard", () => {
   });
 
   it("ranks favorites by reporting-currency balances, sums positive shares independently from debt and preserves original amounts", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const accounts = [
       { id: 1, name: "USD", currency: "USD", isEnabled: true, isFavourite: true, value: 300 },
       { id: 2, name: "PLN", currency: "PLN", isEnabled: true, isFavourite: true, value: 800 },
@@ -1234,7 +1090,6 @@ describe("Dashboard", () => {
   it.each([
     [500, 2500, -2000], [2500, 500, 2000], [500, 500, 0], [500, 0, 500], [0, 500, -500],
   ])("shows transfer direction separately from monthly result: received=%s sent=%s", (received, sent, net) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     showInternalTransfers(received, sent);
     const { container } = render(<Dashboard />);
     const flow = container.querySelector('[data-qa="visual-flow"]')!;
@@ -1249,15 +1104,13 @@ describe("Dashboard", () => {
     expect(container.querySelectorAll(".visual-dashboard-grid > section")).toHaveLength(2);
   });
 
-  it.each(["classic", "visual"])("omits transfer content with zero postings in %s", (variant) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", variant);
+  it("omits transfer content with zero postings", () => {
     showInternalTransfers(0, 0, "USD", 0);
     const { container } = render(<Dashboard />);
     expect(container.querySelector('[data-qa="visual-internal-transfers"]')).not.toBeInTheDocument();
   });
 
   it("shows transfer activity even when there is no ordinary income or expense", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     showInternalTransfers(0, 500);
     const summary = apiMocks.transactionSummary().currentData;
     summary.currentScope.cashFlowBuckets = [];
@@ -1266,15 +1119,7 @@ describe("Dashboard", () => {
     expect(container.querySelector('[data-qa="visual-transfers-net"]')).toHaveTextContent("USD -500");
   });
 
-  it("keeps Classic presentation and rate reads unchanged with transfer-only FX", () => {
-    showInternalTransfers(200, 0, "EUR");
-    const { container } = render(<Dashboard />);
-    expect(container.querySelector('[data-qa="visual-internal-transfers"]')).not.toBeInTheDocument();
-    expect(fetchRatesForRange).not.toHaveBeenCalled();
-  });
-
   it.each([null, 2])("opens enabled-account transfer history for selected month/user %s", (linkedUserId) => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     linkedState.linkedAccount.selectedLinkedUserId = linkedUserId;
     apiMocks.search = new URLSearchParams("month=2024-02");
     showInternalTransfers();
@@ -1286,7 +1131,6 @@ describe("Dashboard", () => {
   });
 
   it("displays balanced fractional transfers as zero without a residual positive sign", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     const summary = apiMocks.transactionSummary().currentData;
     apiMocks.transactionSummary.mockReturnValue({ currentData: {
       ...summary, currentScope: { ...summary.currentScope, internalTransferBuckets: [
@@ -1299,7 +1143,6 @@ describe("Dashboard", () => {
   });
 
   it("keeps ordinary flow visible while transfer rates load or are unavailable, and retries the selected period", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.search = new URLSearchParams("month=2024-02");
     showInternalTransfers(500, 2500, "EUR");
     const view = render(<Dashboard />);
@@ -1319,7 +1162,6 @@ describe("Dashboard", () => {
   });
 
   it("removes previous transfer totals while a different user/month summary is pending", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     showInternalTransfers();
     const view = render(<Dashboard />);
     expect(screen.getByRole("region", { name: "dashboard.visual.transfersTitle" })).toBeInTheDocument();
@@ -1331,7 +1173,6 @@ describe("Dashboard", () => {
   });
 
   it("does not let actual system transfer rows with missing FX invalidate ordinary category charts", () => {
-    localStorage.setItem("inex.dashboard.variant.user-1", "visual");
     apiMocks.search = new URLSearchParams("month=2024-02");
     showInternalTransfers(500, 2500, "EUR");
     apiMocks.categories.mockReturnValue({ currentData: [

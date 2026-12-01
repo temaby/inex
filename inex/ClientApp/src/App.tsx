@@ -57,6 +57,15 @@ const App = () => {
         dayjs.locale(i18n.language);
     }, [i18n.language]);
 
+    useEffect(() => {
+        if (userId == null) return;
+        try {
+            window.localStorage.removeItem(`inex.dashboard.variant.user-${userId}`);
+        } catch {
+            // Dashboard startup does not depend on browser storage.
+        }
+    }, [userId]);
+
     const date: Date = useMemo(() => new Date(), []);
 
     useEffect(() => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useId } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dayjs from "dayjs";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -13,10 +13,9 @@ import { buildDashboardCategorySlices, buildDashboardTransactionFilter, type Das
 import { convertCategoryActivity, getCategoryActivity } from "./dashboard-category-conversion";
 import { useDashboardMonth } from "./useDashboardMonth";
 import { useCurrentBalanceRates } from "./useCurrentBalanceRates";
-import { formatDashboardMoney } from "./dashboard-money";
 import { convertInternalTransferSummary } from "./internal-transfer-summary";
 
-export const useDashboardData = ({ autoExpandSingleParent = false, requireExplicitFavourites = false, monthSelection = false, includeInternalTransfers = false } = {}) => {
+export const useDashboardData = () => {
     const { t, i18n } = useTranslation();
     const dispatch = useAppDispatch();
     const navigate = useNavigate();
@@ -31,10 +30,7 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
     // undefined uses the automatic initial level; null is an explicit return to parents.
     const [expenseParentSelection, setExpenseParentId] = useState<number | null>();
     const [incomeParentSelection, setIncomeParentId] = useState<number | null>();
-    const [accountsExpanded, setAccountsExpanded] = useState(false);
-    const accountListId = useId();
-
-    const { monthRange, currentMonth, selectedMonth, isHistoricalMonth, selectMonth } = useDashboardMonth(monthSelection);
+    const { monthRange, currentMonth, selectedMonth, isHistoricalMonth, selectMonth } = useDashboardMonth();
     const startDate = dayjs.unix(monthRange[0]).format("YYYY-MM-DD");
     const endDate = dayjs.unix(monthRange[1]).format("YYYY-MM-DD");
     const accountsQuery = useGetAccountsQuery(
@@ -54,8 +50,8 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
     const reportingAccountIds = useMemo(() => reportingAccounts.map((account) => account.id), [reportingAccounts]);
     const hasReportingAccounts = reportingAccountIds.length > 0;
     const visibleAccounts = useMemo(
-        () => reportingAccounts.filter((account) => requireExplicitFavourites ? account.isFavourite === true : account.isFavourite !== false),
-        [requireExplicitFavourites, reportingAccounts],
+        () => reportingAccounts.filter((account) => account.isFavourite === true),
+        [reportingAccounts],
     );
     const visibleAccountIds = useMemo(() => visibleAccounts.map((account) => account.id), [visibleAccounts]);
     const summaryFilter = useMemo(() => ({
@@ -105,7 +101,7 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
     const categoryNeedsRate = categoryTransactions.some(
         (transaction) => transaction.amount !== 0 && transaction.accountCurrency !== baseCurrency,
     );
-    const transferBuckets = includeInternalTransfers && hasReportingAccounts
+    const transferBuckets = hasReportingAccounts
         ? summaryQuery.currentData?.currentScope.internalTransferBuckets ?? [] : [];
     const transfersNeedRate = transferBuckets.some(
         (bucket) => (bucket.amountReceived !== 0 || bucket.amountSent !== 0) && bucket.currency !== baseCurrency,
@@ -128,7 +124,6 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
     useEffect(() => {
         setExpenseParentId(undefined);
         setIncomeParentId(undefined);
-        setAccountsExpanded(false);
     }, [categoryMode, selectedLinkedUserId, startDate]);
 
     const exchangeRates = cachedRates?.completedKey === cachedRateKey ? cachedRates.items : [];
@@ -164,7 +159,7 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
             : null,
         [baseCurrency, exchangeRates, hasReportingAccounts, summaryQuery.currentData],
     );
-    const internalTransfers = includeInternalTransfers && baseCurrency
+    const internalTransfers = baseCurrency
         ? convertInternalTransferSummary(transferBuckets, baseCurrency, exchangeRates) : null;
 
     const categoryConversion = useMemo(
@@ -183,9 +178,9 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
         };
         return { expense: singleParent("expense"), income: singleParent("income") };
     }, [categoryConversion.rows, categorySource, t]);
-    const expenseAutoExpanded = autoExpandSingleParent && categoryMode === "parent"
+    const expenseAutoExpanded = categoryMode === "parent"
         && expenseParentSelection === undefined && defaultParentIds.expense != null;
-    const incomeAutoExpanded = autoExpandSingleParent && categoryMode === "parent"
+    const incomeAutoExpanded = categoryMode === "parent"
         && incomeParentSelection === undefined && defaultParentIds.income != null;
     const expenseParentId = expenseAutoExpanded ? defaultParentIds.expense : expenseParentSelection ?? null;
     const incomeParentId = incomeAutoExpanded ? defaultParentIds.income : incomeParentSelection ?? null;
@@ -218,20 +213,14 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
     )));
     const cashFlowChartData = [
         {
-            key: "income",
             label: t("dashboard.cashFlow.income"),
             value: cashFlowConversion?.isComplete ? cashFlowConversion.income : 0,
-            fill: "var(--income-500)",
         },
         {
-            key: "expense",
             label: t("dashboard.cashFlow.expenses"),
             value: cashFlowConversion?.isComplete ? Math.abs(cashFlowConversion.expense) : 0,
-            fill: "var(--expense-500)",
         },
     ];
-
-    const formatMoney = (value: number) => formatDashboardMoney(value, i18n.language, baseCurrency);
 
     const openFlow = (flow: DashboardFlow) => {
         if (!hasReportingAccounts) return;
@@ -277,13 +266,6 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
         || (categoryNeedsRate && ratesLoading);
     const hasCashFlow = Boolean(cashFlowConversion?.isComplete
         && (cashFlowConversion.income !== 0 || cashFlowConversion.expense !== 0));
-    const oneSidedCashFlow = cashFlowConversion?.isComplete && hasCashFlow
-        ? cashFlowConversion.income === 0
-            ? t("dashboard.cashFlow.expenseOnly")
-            : cashFlowConversion.expense === 0
-                ? t("dashboard.cashFlow.incomeOnly")
-                : null
-        : null;
     const currentPeriodLabel = new Intl.DateTimeFormat(i18n.language, {
         month: "long",
         year: "numeric",
@@ -291,9 +273,6 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
     const effectiveDate = new Intl.DateTimeFormat(i18n.language, {
         dateStyle: "medium",
     }).format(new Date());
-    const hasCollapsibleAccounts = accountBalances.some((account, index) => index >= 3 && account.value >= 0);
-    const hasDesktopCollapsibleAccounts = accountBalances.some((account, index) => index >= 5 && account.value >= 0);
-
     return {
         t,
         i18n,
@@ -315,7 +294,6 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
         categoriesQuery,
         categoryTransactionsQuery,
         summaryQuery,
-        ratesLoading,
         cashFlowRatesLoading,
         transferRatesLoading,
         internalTransfers,
@@ -324,8 +302,6 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
         cashFlowConversion,
         hasCashFlow,
         cashFlowChartData,
-        oneSidedCashFlow,
-        formatMoney,
         openFlow,
         categoryMode,
         setCategoryMode,
@@ -347,12 +323,6 @@ export const useDashboardData = ({ autoExpandSingleParent = false, requireExplic
         isHistoricalMonth,
         selectMonth,
         startDate,
-        accountsExpanded,
-        setAccountsExpanded,
-        accountListId,
-        hasCollapsibleAccounts,
-        hasDesktopCollapsibleAccounts,
-        exchangeRates,
         balanceExchangeRates,
         retryBalanceRates,
     };

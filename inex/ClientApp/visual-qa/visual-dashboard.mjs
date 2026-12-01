@@ -1,16 +1,17 @@
 import path from "node:path";
-import { visualQaConfig as classic } from "./dashboard.mjs";
+import { clientRoot, createDashboardFixtureApiHandler, dashboardFixture, repoRoot } from "./dashboard-fixture.mjs";
 import {
   buildCommonChecks, clickButtonByTextExpression, evaluate, fixedDateInitScript,
   jsonResponse, problemResponse, runBrowserState, runVisualQaScript, wait, waitFor,
 } from "./harness.mjs";
 
-const outputDir = path.join(classic.repoRoot, "docs/implementation/visual-qa/visual-dashboard");
+const outputDir = path.join(repoRoot, "docs/implementation/visual-qa/visual-dashboard");
+const retiredPreferenceKey = "inex.dashboard.variant.user-1";
+const pinnedBalancesKey = "inex.transactions.account-balances-pinned";
 const reportingScenarios = ["report-all-active", "report-only", "report-linked"];
 const states = [
-  { name: "populated-1920", scenario: "populated", width: 1920 },
+  { name: "populated-1920", scenario: "populated", width: 1920, routePath: "/" },
   { name: "russian-1920", scenario: "russian", width: 1920 },
-  { name: "classic-default-1920", scenario: "classic", width: 1920 },
   { name: "round-up-1440", scenario: "round-up", width: 1440 },
   { name: "round-down-360", scenario: "round-down", width: 360 },
   { name: "round-up-income-inspected-390", scenario: "round-up", width: 390, interaction: "income-inspect-focus" },
@@ -66,8 +67,8 @@ const states = [
   { name: "drilldown-1024", scenario: "populated", width: 1024, interaction: "drilldown" },
   { name: "other-390", scenario: "populated", width: 390, interaction: "other" },
   { name: "linked-390", scenario: "linked", width: 390, interaction: "linked" },
-  { name: "settings-switch-390", scenario: "settings", width: 390, interaction: "settings" },
-  { name: "classic-default-1440", scenario: "classic", width: 1440 },
+  { name: "settings-dashboard-navigation-390", scenario: "populated", width: 390, routePath: "/profile", interaction: "dashboard-navigation", legacyPreference: true },
+  { name: "saved-legacy-dashboard-bookmark-1440", scenario: "month-history", width: 1440, routePath: "/dashboard?month=2026-03&keep=1", legacyPreference: true },
 ].map((state) => ({ ...state, screenshot: `${state.name}.png`, viewport: { width: state.width, height: state.height ?? (state.width >= 1024 ? 1000 : 900) } }));
 
 function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef) {
@@ -121,7 +122,7 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
         : fixture.dashboardVisualFixtureTransactions;
     },
   };
-  const handleClassic = classic.createApiHandler(source, requestLog, unhandledApiRequests, {
+  const handleDashboard = createDashboardFixtureApiHandler(source, requestLog, unhandledApiRequests, {
     get current() { return ["linked-russian", "report-linked", "month-linked"].includes(scenarioRef.current) ? "linked" : scenarioRef.current; },
   });
   return async (event, client) => {
@@ -201,7 +202,7 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
         : { id: 1, username: "QA", email: "qa@example.test", currencyId: 1, languageCode: ["russian", "long-amounts", "linked-russian", "wording-negative-ru", "wording-equal-ru", "wording-empty-ru", "month-russian"].includes(scenarioRef.current) ? "ru" : "en" };
       await client.send("Fetch.fulfillRequest", { requestId: event.requestId, ...jsonResponse(body) });
     } else {
-      await handleClassic(event, client);
+      await handleDashboard(event, client);
     }
   };
 }
@@ -373,18 +374,15 @@ async function applyInteraction(client, state) {
     await evaluate(client, "document.querySelector('[data-income-key=other]').click()");
     await waitFor(client, "Boolean(document.querySelector('[data-qa=visual-income] [aria-expanded=true]'))");
   }
-  if (state.interaction === "settings") {
-    await waitFor(client, "Boolean(document.querySelector('[role=switch][aria-labelledby=profile-dashboard-heading]'))");
-    await evaluate(client, "document.querySelector('[role=switch][aria-labelledby=profile-dashboard-heading]').click()");
-    await waitFor(client, "localStorage.getItem('inex.dashboard.variant.user-1') === 'visual'");
-    process.stdout.write("Visual dashboard QA: Settings preference saved\n");
-    await evaluate(client, clickButtonByTextExpression("Dashboard"));
-    await waitFor(client, "Boolean(document.querySelector('[data-qa=visual-dashboard]'))");
-    await waitFor(client, "Boolean(document.querySelector('[data-qa=visual-income-total]')) && !document.querySelector('.ant-spin-spinning')");
-    await wait(150);
-    const dashboardUrl = await evaluate(client, "location.href");
-    await client.send("Page.navigate", { url: dashboardUrl });
-    await waitFor(client, "Boolean(document.querySelector('[data-qa=visual-dashboard]')) && document.querySelector('[data-qa=visual-money]').innerText.includes('Daily account')");
+  if (state.interaction === "dashboard-navigation") {
+    const retiredSelectorVisible = await evaluate(client, `Boolean(document.querySelector('#profile-dashboard-heading'))
+      || document.querySelector('.profile-workspace').textContent.includes('New dashboard')`);
+    if (retiredSelectorVisible) throw new Error("Settings still shows the Dashboard version selector.");
+    await evaluate(client, `[...document.querySelectorAll('.r-bottom-nav button')]
+      .find(button => button.getBoundingClientRect().width > 0 && button.textContent.trim() === 'Dashboard')?.click()`);
+    await waitFor(client, `location.pathname === '/dashboard'
+      && Boolean(document.querySelector('[data-qa=visual-income-total]'))
+      && !document.querySelector('.ant-spin-spinning')`);
   }
   if (state.interaction === "drilldown") {
     await evaluate(client, clickButtonByTextExpression("Home"));
@@ -414,7 +412,7 @@ async function collectMetrics(client, state) {
     const text = document.body.innerText;
     const nav = document.querySelector('.r-bottom-nav');
     const bottomNavVisible = Boolean(nav && getComputedStyle(nav).display !== 'none');
-    const content = document.querySelector('[data-qa=visual-dashboard]') ?? document.querySelector('.dashboard-workspace');
+    const content = document.querySelector('[data-qa=visual-dashboard]');
     const cards = ['visual-expenses','visual-money','visual-income','visual-flow'].map(key => document.querySelector('[data-qa='+key+']'));
     const bounds = cards.map(el => { const r = el?.getBoundingClientRect(); return r ? { x:r.x, y:r.y, width:r.width, height:r.height } : null; });
     const charts = [...document.querySelectorAll('.recharts-surface')];
@@ -429,6 +427,9 @@ async function collectMetrics(client, state) {
       headerPadding: [headerStyle.paddingTop, headerStyle.paddingBottom],
       eyebrowVisible: Boolean(document.querySelector('[data-qa=page-eyebrow]')?.textContent),
       pageHeight: document.documentElement.scrollHeight,
+      pathname: location.pathname,
+      legacyPreferenceRemoved: localStorage.getItem(${JSON.stringify(retiredPreferenceKey)}) === null,
+      pinnedBalancesPreserved: localStorage.getItem(${JSON.stringify(pinnedBalancesKey)}) === 'true',
       selectedMonth: new URLSearchParams(location.search).get('month'),
       preservedQuery: new URLSearchParams(location.search).get('keep'),
       monthPickerValue: document.querySelector('[data-qa=visual-month-picker]')?.closest('.ant-picker')?.querySelector('input')?.value,
@@ -502,21 +503,19 @@ function runState(args) {
   const language = ["russian", "long-amounts", "linked-russian", "wording-negative-ru", "wording-equal-ru", "wording-empty-ru", "month-russian"].includes(args.state.scenario) ? "ru" : "en";
   return runBrowserState({
     ...args,
-    routePath: args.state.routePath ?? (args.state.interaction === "settings" ? "/profile" : "/dashboard"),
+    routePath: args.state.routePath ?? "/dashboard",
     initScript: `${fixedDateInitScript(args.fixture.dashboardVisualFixtureMeta.fixedNow, language)}
-      if (!sessionStorage.getItem('visual-qa-preference-initialized')) {
-        ${["classic", "settings"].includes(args.state.scenario) ? "localStorage.removeItem('inex.dashboard.variant.user-1');" : "localStorage.setItem('inex.dashboard.variant.user-1', 'visual');"}
-        sessionStorage.setItem('visual-qa-preference-initialized', '1');
-      }
+      ${args.state.legacyPreference ? `
+        localStorage.setItem(${JSON.stringify(retiredPreferenceKey)}, 'classic');
+        localStorage.setItem(${JSON.stringify(pinnedBalancesKey)}, 'true');
+      ` : ""}
       window.__visualDashboardErrors=[];
       window.addEventListener('error',e=>window.__visualDashboardErrors.push(e.message));
       window.addEventListener('unhandledrejection',e=>window.__visualDashboardErrors.push(String(e.reason)));
     `,
     waitForReady: async (client, state) => {
-      if (state.interaction === "settings") {
-        await waitFor(client, "Boolean(document.querySelector('#profile-dashboard-heading'))");
-      } else if (state.scenario === "classic") {
-        await waitFor(client, "document.querySelectorAll('.recharts-surface').length === 3");
+      if (state.interaction === "dashboard-navigation") {
+        await waitFor(client, "Boolean(document.querySelector('#profile-account-panel')) && Boolean(document.querySelector('#profile-security-panel'))");
       } else {
         await waitFor(client, "Boolean(document.querySelector('[data-qa=visual-dashboard]'))");
         if (state.scenario === "month-missing") await waitFor(client, "document.querySelector('[data-qa=visual-expenses]')?.innerText.includes('Total unavailable') && Boolean(document.querySelector('[data-qa=visual-balance-total]')) && !document.querySelector('.ant-spin-spinning')");
@@ -573,9 +572,12 @@ function collectAdditionalFailures(results) {
     if (state.runtimeErrors.length) failures.push(`${state.name}: ${state.runtimeErrors.join(', ')}`);
     if (state.summariesWithRedundantCents.length) failures.push(`${state.name}: overview still displays redundant cents`);
     if (state.hiddenAccountsVisible) failures.push(`${state.name}: hidden account disclosed`);
-    if (state.scenario === "classic") {
-      if (state.visual || state.chartCount !== 3) failures.push(`${state.name}: classic default changed`);
-      continue;
+    if (state.pathname !== "/dashboard") failures.push(`${state.name}: Dashboard route changed`);
+    if (state.legacyPreference && !state.legacyPreferenceRemoved) {
+      failures.push(`${state.name}: retired Dashboard preference was not removed`);
+    }
+    if (state.legacyPreference && !state.pinnedBalancesPreserved) {
+      failures.push(`${state.name}: saved Transactions account balances preference was lost`);
     }
     if (state.moneyHeaderHasIcon) failures.push(`${state.name}: decorative icon in the money card header`);
     if (state.scenario.startsWith("round-") && state.balance?.replace(/\D/g, "") !== (state.scenario === "round-up" ? "23866" : "23865")) failures.push(`${state.name}: balance is not rounded to the nearest whole unit`);
@@ -611,19 +613,19 @@ function collectAdditionalFailures(results) {
       if (!state.flowResult?.includes(expected)) failures.push(`${state.name}: incorrect localized financial result`);
     }
     if (!state.visual || state.cardCount !== 4 || state.chartBlank) failures.push(`${state.name}: missing cards or blank chart`);
-    if (["populated", "russian", "long-amounts", "single-category", "linked", "settings"].includes(state.scenario) && !state.accountBar) failures.push(`${state.name}: account shares absent`);
+    if (["populated", "russian", "long-amounts", "single-category", "linked"].includes(state.scenario) && !state.accountBar) failures.push(`${state.name}: account shares absent`);
     if (["missing-rate", "empty", "zero-wallets", "debt-wallets"].includes(state.scenario) && state.accountBar) failures.push(`${state.name}: misleading account shares`);
     if (state.scenario === "negative" && (!state.accountBar || state.segmentIds.includes(13))) failures.push(`${state.name}: debt included in positive distribution`);
     if (state.scenario === "negative-late" && (!state.accountBar || state.segmentIds.includes(16))) failures.push(`${state.name}: late debt included in positive distribution`);
     if (state.scenario === "empty" && !state.flowRowsDisabled) failures.push(`${state.name}: empty scope navigation enabled`);
     if (state.scenario === "accounts-error" && (state.flowRows || state.flowResult)) failures.push(`${state.name}: failed scope shown as complete zeros`);
     if (state.scenario === "negative-late" && !state.negativeWarningLinked) failures.push(`${state.name}: missing link to negative wallet details`);
-    if (state.width >= 1200 && state.interaction !== "settings") {
+    if (state.width >= 1200 && state.cardCount === 4) {
       const [expense, money, income, flow] = state.bounds;
       if (Math.abs(expense.y - money.y) > 1 || expense.width <= money.width || Math.abs(income.y - flow.y) > 1 || income.y < money.y + money.height || flow.y < expense.y + expense.height) failures.push(`${state.name}: desktop hierarchy incorrect`);
     }
     if (state.scenario === "populated" && !state.interaction && !state.flowResult?.includes('2,000')) failures.push(`${state.name}: financial result incorrect`);
-    if (state.width <= 600 && state.bounds.some((card) => Math.abs(card.width - state.bounds[0].width) > 1)) failures.push(`${state.name}: mobile cards do not fill the column`);
+    if (state.width <= 600 && state.cardCount === 4 && state.bounds.some((card) => Math.abs(card.width - state.bounds[0].width) > 1)) failures.push(`${state.name}: mobile cards do not fill the column`);
     if (state.scenario === "single-category" && state.chartCount !== 1) failures.push(`${state.name}: single-category chart missing`);
     const singleIncome = state.scenario === "single-category";
     if (singleIncome && (state.incomeChart || state.incomeLegendCount !== 1)) failures.push(`${state.name}: single income should use a summary`);
@@ -639,7 +641,7 @@ function collectAdditionalFailures(results) {
 }
 
 export const visualQaConfig = {
-  ...classic, outputDir, states, createApiHandler, runState, collectAdditionalFailures,
+  clientRoot, repoRoot, outputDir, fixture: dashboardFixture, states, createApiHandler, runState, collectAdditionalFailures,
   defaultPort: 5211, label: "Visual dashboard", userDataPrefix: "inex-visual-dashboard-qa",
   buildSummary: ({ stateResults, requestLog, unhandledApiRequests, failures }) => ({
     generatedAt: new Date().toISOString(), page: "visual-dashboard", dataMode: "fixture",

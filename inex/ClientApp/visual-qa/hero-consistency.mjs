@@ -242,8 +242,8 @@ async function waitForHeroReady(client, state) {
 
   await waitFor(client, `document.body.innerText.includes(${JSON.stringify(pageTitle)})`);
   if (state.page === "dashboard") {
-    await waitFor(client, "document.querySelectorAll('.dashboard-panel').length === 4");
-    await waitFor(client, `document.querySelectorAll('.dashboard-account-list > li').length === ${fixtures.dashboard.dashboardVisualFixtureMeta.expectedVisibleAccountCount}`);
+    await waitFor(client, "document.querySelectorAll('[data-qa=visual-dashboard] .visual-dashboard-card').length === 4");
+    await waitFor(client, "document.querySelectorAll('[data-qa=visual-favorite-accounts] > li').length === 5");
     return;
   }
   await waitFor(client, "Boolean(document.querySelector('[data-qa=\"hero-card\"]'))");
@@ -349,10 +349,9 @@ async function collectMetrics(client, state, apiRequestCount) {
     const legendLabel = first('[data-qa="hero-distribution-legend"] strong');
     const legendAmount = first('.accounts-distribution__amount, .categories-hero__legend-amount');
     const legendShare = first('[data-qa="hero-distribution-legend"] .accounts-distribution__share, [data-qa="hero-distribution-legend"] .categories-hero__legend-share');
-    const dashboardTopCards = Array.from(document.querySelectorAll('.dashboard-panel'));
-    const dashboardPosition = first('[data-qa="dashboard-position"]');
-    const dashboardPrimaryValue = first('.dashboard-balance-total [role="text"] > span')
-      ?? first('.dashboard-balance-total [role="text"]');
+    const dashboardTopCards = Array.from(document.querySelectorAll('[data-qa=visual-dashboard] .visual-dashboard-card'));
+    const dashboardPosition = first('[data-qa=visual-money]');
+    const dashboardPrimaryValue = first('[data-qa=visual-balance-total] > span');
     const dashboardTopText = dashboardTopCards.map((card) => card.textContent.trim().replace(/\\s+/g, " ")).join(" | ");
     return {
       pageTitle: styleSample(first('[data-qa="page-title"]')),
@@ -384,11 +383,11 @@ async function collectMetrics(client, state, apiRequestCount) {
       budgetsSortRightOffset: budgetsHeaderContentRight !== null && budgetsSortGroup ? Math.round(budgetsHeaderContentRight - budgetsSortGroup.getBoundingClientRect().right) : null,
       budgetsSortAboveSearch: Boolean(budgetsSortGroup && searchControl && budgetsSortGroup.getBoundingClientRect().bottom <= searchControl.getBoundingClientRect().top),
       dashboardTopCards: dashboardTopCards.map(styleSample),
-      dashboardCardTitles: dashboardTopCards.map((card) => styleSample(card.querySelector('.dashboard-panel__title'))),
+      dashboardCardTitles: dashboardTopCards.map((card) => styleSample(card.querySelector('h2'))),
       dashboardPrimaryValue: styleSample(dashboardPrimaryValue),
       dashboardPositionCombined: Boolean(dashboardPosition
-        && dashboardPosition.querySelector('[data-qa="dashboard-balance"]')
-        && dashboardPosition.querySelector('[data-qa="dashboard-accounts"]')),
+        && dashboardPosition.querySelector('[data-qa=visual-balance-total]')
+        && dashboardPosition.querySelector('[data-qa=visual-favorite-accounts]')),
       dashboardTopText,
       heroText,
       bodyText: document.body.innerText.replace(/\\s+/g, " ").trim(),
@@ -405,7 +404,7 @@ async function collectMetrics(client, state, apiRequestCount) {
     const bottomNavStyle = bottomNav ? window.getComputedStyle(bottomNav) : null;
     const bottomNavVisible = Boolean(bottomNav && bottomNavStyle && bottomNavStyle.display !== "none" && bottomNav.getBoundingClientRect().height > 0);
     const bottomNavRect = bottomNavVisible ? bottomNav.getBoundingClientRect() : null;
-    const content = document.querySelector(".transactions-ledger, .accounts-workspace, .categories-workspace, .budgets-workspace, .dashboard-workspace");
+    const content = document.querySelector(".transactions-ledger, .accounts-workspace, .categories-workspace, .budgets-workspace, .visual-dashboard-workspace");
     const contentRect = content ? content.getBoundingClientRect() : null;
     return {
       title: document.title,

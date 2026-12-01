@@ -109,19 +109,14 @@ describe("Profile", () => {
         expect(screen.queryByText("Confirm New Password")).not.toBeInTheDocument();
     });
 
-    it("saves the dashboard switch immediately without submitting the profile", async () => {
-        const { unmount } = render(<Profile />);
-        const toggle = screen.getByRole("switch", { name: "profile.visualDashboard.label" });
-        expect(toggle).toHaveAttribute("aria-checked", "false");
-        fireEvent.click(toggle);
-        expect(toggle).toHaveAttribute("aria-checked", "true");
-        expect(localStorage.getItem("inex.dashboard.variant.user-7")).toBe("visual");
-        expect(mockUpdateProfile).not.toHaveBeenCalled();
-        await screen.findByText("profile.link.status.unlinked");
-        unmount();
+    it("shows account settings without a dashboard version selector", async () => {
+        localStorage.setItem("inex.dashboard.variant.user-7", "classic");
         render(<Profile />);
-        expect(screen.getByRole("switch", { name: "profile.visualDashboard.label" })).toHaveAttribute("aria-checked", "true");
         await screen.findByText("profile.link.status.unlinked");
+
+        expect(screen.getByText("profile.overview.currency")).toBeInTheDocument();
+        expect(screen.queryByRole("switch", { name: "profile.visualDashboard.label" })).not.toBeInTheDocument();
+        expect(screen.queryByText("profile.visualDashboard.description")).not.toBeInTheDocument();
     });
 
     it("renders the authenticated user's linked-account status", async () => {
