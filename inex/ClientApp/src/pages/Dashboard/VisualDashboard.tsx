@@ -1,23 +1,20 @@
 import * as React from "react";
-import { useEffect, useRef, useState } from "react";
 import { Alert, DatePicker, Spin } from "antd";
 import dayjs from "dayjs";
 import { ArrowDown, ArrowRight, ArrowUp, ArrowLeftRight, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 
-import { InExButton, Num, SegmentedControl } from "../../components/primitives";
+import { InExButton, Num } from "../../components/primitives";
 import BasicPage from "../../layouts/BasicPage";
-import type { DashboardCategorySlice } from "./dashboard-utils";
 import type { DashboardData } from "./useDashboardData";
+import { ExpenseDistribution } from "./ExpenseDistribution";
 import { IncomeDistribution } from "./IncomeDistribution";
+import { IncomeExpenseComparison } from "./IncomeExpenseComparison";
 import { VisualAccountDistribution } from "./VisualAccountDistribution";
 import { getVisualDashboardFlowTitleKey } from "./visual-dashboard-copy";
 import { isSupportedDashboardMonth } from "./useDashboardMonth";
 import { dashboardFractionDigits, displayedDashboardAmount, formatDashboardMoney } from "./dashboard-money";
 import "./visual-dashboard.css";
-
-const EXPENSE_CATEGORY_COLORS = ["#d87366", "#e8a15b", "#9c89ca", "#739fc6", "#d9ac50", "#ce81a0", "#bd79a0", "#8b82bb", "#b98c73"];
 
 const VisualDashboard = ({ data }: { data: DashboardData }) => {
     const {
@@ -28,59 +25,12 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
         internalTransfers, transferRatesLoading, openInternalTransfers,
         cashFlowConversion, hasCashFlow, cashFlowChartData, openFlow, categoryMode,
         setCategoryMode, expenseParentName, expenseAutoExpanded, expenseSlices, setExpenseParentId,
-        selectCategory, categoryConversion, retryRates, effectiveDate,
+        incomeParentName, incomeAutoExpanded, incomeSlices, setIncomeParentId, selectCategory,
+        categoryConversion, retryRates, effectiveDate,
         currentPeriodLabel, accountsQuery, accountBalancesQuery,
         selectedMonth, currentMonth, isHistoricalMonth, selectMonth, startDate, retryBalanceRates,
     } = data;
-    const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
-    const [focusedCategory, setFocusedCategory] = useState<string | null>(null);
-    const [otherExpanded, setOtherExpanded] = useState(false);
-    const inspectedKey = hoveredCategory ?? focusedCategory;
-    const highlightedSlice = expenseSlices.find((slice) => slice.key === inspectedKey
-        || (otherExpanded && slice.members?.some((member) => member.key === inspectedKey)));
-    const highlightedCategory = highlightedSlice?.key;
-    const inspectedExpense = highlightedSlice?.key === inspectedKey ? highlightedSlice
-        : highlightedSlice?.members?.find((member) => member.key === inspectedKey);
-    const expenseHeading = useRef<HTMLHeadingElement>(null);
-    const lastParentKey = useRef<string | null>(null);
-    const legendRef = useRef<HTMLOListElement>(null);
-    const totalExpense = expenseSlices.reduce((sum, slice) => sum + slice.amount, 0);
     const locale = i18n.language;
-    const percentage = (value: number) => new Intl.NumberFormat(locale, {
-        style: "percent", maximumFractionDigits: 0,
-    }).format(value);
-    const money = (value: number) => new Intl.NumberFormat(locale, {
-        style: "currency", currency: baseCurrency || "USD", maximumFractionDigits: 2,
-    }).format(value);
-
-    useEffect(() => {
-        setHoveredCategory(null);
-        setFocusedCategory(null);
-        setOtherExpanded(false);
-    }, [categoryMode, expenseParentName, expenseSlices, selectedLinkedUserId, currentPeriodLabel]);
-
-    useEffect(() => {
-        if (expenseParentName && !expenseAutoExpanded) expenseHeading.current?.focus();
-    }, [expenseParentName, expenseAutoExpanded]);
-
-    const returnToParents = () => {
-        setExpenseParentId(null);
-        window.requestAnimationFrame(() => {
-            const buttons = legendRef.current?.querySelectorAll<HTMLButtonElement>("[data-category-key]");
-            (Array.from(buttons ?? []).find((button) => button.dataset.categoryKey === lastParentKey.current)
-                ?? (lastParentKey.current == null ? buttons?.[0] : undefined))?.focus();
-        });
-    };
-
-    const selectExpense = (slice: DashboardCategorySlice, returnFocusKey = slice.key) => {
-        if (slice.isOther) {
-            setOtherExpanded((current) => !current);
-            return;
-        }
-        if (!expenseParentName && categoryMode === "parent") lastParentKey.current = returnFocusKey;
-        selectCategory("expense", slice);
-    };
-
     const scopePending = accountsQuery.isLoading || (accountsQuery.isFetching && !accountsQuery.currentData);
     const categoryPending = scopePending || categoryPanelLoading
         || (categoriesQuery.isFetching && !categoriesQuery.currentData)
@@ -92,8 +42,6 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
     const flowPending = scopePending || summaryQuery.isLoading || cashFlowRatesLoading
         || (summaryQuery.isFetching && !summaryQuery.currentData);
     const categoryError = accountsQuery.isError || categoriesQuery.isError || categoryTransactionsQuery.isError || (!baseCurrency && summaryQuery.isError);
-    const expenseMissingRates = categoryConversion.expenseMissingRates;
-    const flowMaximum = Math.max(...cashFlowChartData.map((item) => item.value), 0);
     // Compare displayed totals without changing the source values or chart proportions.
     const monthlyResult = cashFlowConversion?.isComplete
         ? Math.round((displayedDashboardAmount(cashFlowConversion.income) - displayedDashboardAmount(Math.abs(cashFlowConversion.expense))) * 100) / 100
@@ -108,6 +56,11 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
             <InExButton kind="ghost" onClick={onRetry} size="sm">{t("dashboard.unavailable.retry")}</InExButton>
         </div>
     );
+
+    const distributionState = {
+        baseCurrency, categoryMode, scopeKey: `${selectedLinkedUserId}:${currentPeriodLabel}`,
+        pending: categoryPending, error: categoryError, unavailable,
+    };
 
     return (
         <div className="visual-dashboard-page">
@@ -145,149 +98,16 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
                     <Alert message={t("linkedAccount.readOnly", { username: selectedLinkedAccount?.username ?? "" })} showIcon type="info" />
                 ) : null}
                 <div className="visual-dashboard-grid">
-                    <section
-                        aria-labelledby="visual-expenses-title"
-                        className="visual-dashboard-card visual-dashboard-expenses"
-                        data-qa="visual-expenses"
-                        onKeyDown={(event) => {
-                            if (event.key === "Escape" && expenseParentName) {
-                                event.preventDefault();
-                                returnToParents();
-                            }
-                        }}
-                    >
-                        <div className="visual-dashboard-card__header">
-                            <div>
-                                <h2 id="visual-expenses-title" ref={expenseHeading} tabIndex={-1}>{t("dashboard.visual.expensesTitle")}</h2>
-                                {expenseParentName && !expenseAutoExpanded ? <p data-qa="visual-expense-context">{expenseParentName}</p> : null}
-                            </div>
-                        </div>
-                        <div className="visual-dashboard-category-controls">
-                            <SegmentedControl
-                                label={<span className="visual-dashboard-sr-only">{t("dashboard.visual.categoryView")}</span>}
-                                onChange={(value) => setCategoryMode(value === "child" ? "child" : "parent")}
-                                options={[
-                                    { key: "parent", label: t("dashboard.visual.mainCategories") },
-                                    { key: "child", label: t("dashboard.visual.subcategories") },
-                                ]}
-                                size="compact"
-                                value={categoryMode}
-                            />
-                            {expenseParentName ? (
-                                <InExButton aria-label={t("dashboard.visual.backToCategories")} icon={<ChevronLeft size={15} />} kind="ghost" onClick={returnToParents} size="sm">
-                                    {t("dashboard.visual.allCategories")}
-                                </InExButton>
-                            ) : null}
-                        </div>
-                        <Spin spinning={categoryPending} tip={t("dashboard.categories.loading")}>
-                            {categoryError ? (
-                                <div className="visual-dashboard-state" role="alert">{t("dashboard.categories.error")}</div>
-                            ) : categoryPending ? (
-                                <div className="visual-dashboard-state visual-dashboard-state--loading" />
-                            ) : expenseMissingRates.length > 0 ? unavailable(expenseMissingRates) : expenseSlices.length === 0 ? (
-                                <div className="visual-dashboard-empty" role="status">
-                                    <div className="visual-dashboard-empty__ring" aria-hidden="true"><ArrowDown size={28} /></div>
-                                    <p>{t("dashboard.visual.expenseEmpty")}</p>
-                                </div>
-                            ) : (
-                                <div className="visual-dashboard-expense-layout">
-                                    <div className="visual-dashboard-donut">
-                                        <div className="visual-dashboard-donut__chart" aria-hidden="true">
-                                        <ResponsiveContainer width="100%" height="100%">
-                                            <PieChart>
-                                                <Pie
-                                                    data={expenseSlices}
-                                                    dataKey="amount"
-                                                    innerRadius="72%"
-                                                    isAnimationActive={false}
-                                                    nameKey="label"
-                                                    onClick={(_, index) => selectExpense(expenseSlices[index])}
-                                                    onMouseEnter={(_, index) => setHoveredCategory(expenseSlices[index].key)}
-                                                    onMouseLeave={() => setHoveredCategory(null)}
-                                                    outerRadius="94%"
-                                                    paddingAngle={expenseSlices.length > 1 ? 2 : 0}
-                                                    startAngle={90}
-                                                    endAngle={-270}
-                                                    stroke="var(--bg-surface)"
-                                                    strokeWidth={2}
-                                                >
-                                                    {expenseSlices.map((slice, index) => (
-                                                        <Cell
-                                                            fill={EXPENSE_CATEGORY_COLORS[index % EXPENSE_CATEGORY_COLORS.length]}
-                                                            fillOpacity={highlightedCategory && highlightedCategory !== slice.key ? 0.3 : 1}
-                                                            key={slice.key}
-                                                            style={{ cursor: "pointer", transition: "fill-opacity 160ms ease" }}
-                                                        />
-                                                    ))}
-                                                </Pie>
-                                            </PieChart>
-                                        </ResponsiveContainer>
-                                        </div>
-                                        <div className="visual-dashboard-donut__center visual-dashboard-expense-center" data-qa="visual-expense-center">
-                                            <span className="visual-dashboard-expense-center__label">{inspectedExpense?.label ?? t(expenseParentName && !expenseAutoExpanded ? "dashboard.visual.selectedTotal" : "dashboard.visual.expenseTotal")}</span>
-                                            <Num dataQa="visual-expense-total" currency={baseCurrency} currencySize="sm" fractionDigits={inspectedExpense ? 2 : dashboardFractionDigits(totalExpense)} kind="neutral" locale={locale} value={inspectedExpense?.amount ?? totalExpense} />
-                                            <span className="visual-dashboard-expense-center__share" data-qa="visual-expense-share" aria-hidden={!inspectedExpense}>
-                                                {inspectedExpense ? t("dashboard.visual.expenseShare", { percentage: percentage(totalExpense > 0 ? inspectedExpense.amount / totalExpense : 0) }) : "\u00a0"}
-                                            </span>
-                                        </div>
-                                    </div>
-                                    <ol aria-label={t("dashboard.categories.expenseSummary")} className="visual-dashboard-legend" ref={legendRef}>
-                                        {expenseSlices.map((slice, index) => {
-                                            const share = totalExpense > 0 ? slice.amount / totalExpense : 0;
-                                            return (
-                                                <li key={slice.key}>
-                                                    <button
-                                                        aria-expanded={slice.isOther ? otherExpanded : undefined}
-                                                        aria-label={t("dashboard.visual.selectCategory", {
-                                                            category: slice.label, percentage: percentage(share), amount: money(slice.amount),
-                                                        })}
-                                                        className={highlightedCategory === slice.key ? "is-highlighted" : undefined}
-                                                        data-category-key={slice.key}
-                                                        onBlur={() => setFocusedCategory(null)}
-                                                        onClick={() => selectExpense(slice)}
-                                                        onFocus={() => setFocusedCategory(slice.key)}
-                                                        onMouseEnter={() => setHoveredCategory(slice.key)}
-                                                        onMouseLeave={() => setHoveredCategory(null)}
-                                                        type="button"
-                                                    >
-                                                        <span aria-hidden="true" className="visual-dashboard-swatch" style={{ background: EXPENSE_CATEGORY_COLORS[index % EXPENSE_CATEGORY_COLORS.length] }} />
-                                                        <span className="visual-dashboard-legend__name">{slice.label}</span>
-                                                        <strong className="visual-dashboard-legend__percentage">{percentage(share)}</strong>
-                                                        <span className="visual-dashboard-legend__amount"><Num currency={baseCurrency} currencySize="sm" fractionDigits={dashboardFractionDigits(slice.amount)} kind="neutral" locale={locale} value={slice.amount} /></span>
-                                                    </button>
-                                                    {slice.isOther && otherExpanded && slice.members ? (
-                                                        <ol className="visual-dashboard-legend__members">
-                                                            {slice.members.map((member) => (
-                                                                <li key={member.key}>
-                                                                    <button
-                                                                        aria-label={t("dashboard.visual.selectCategory", {
-                                                                            category: member.label,
-                                                                            percentage: percentage(totalExpense > 0 ? member.amount / totalExpense : 0),
-                                                                            amount: money(member.amount),
-                                                                        })}
-                                                                        data-category-member-key={member.key}
-                                                                        onBlur={() => setFocusedCategory(null)}
-                                                                        onClick={() => selectExpense(member, "other")}
-                                                                        onFocus={() => setFocusedCategory(member.key)}
-                                                                        onMouseEnter={() => setHoveredCategory(member.key)}
-                                                                        onMouseLeave={() => setHoveredCategory(null)}
-                                                                        type="button"
-                                                                    >
-                                                                        <span>{member.label}</span>
-                                                                        <Num currency={baseCurrency} currencySize="sm" kind="neutral" locale={locale} value={member.amount} />
-                                                                    </button>
-                                                                </li>
-                                                            ))}
-                                                        </ol>
-                                                    ) : null}
-                                                </li>
-                                            );
-                                        })}
-                                    </ol>
-                                </div>
-                            )}
-                        </Spin>
-                    </section>
+                    <ExpenseDistribution
+                        {...distributionState}
+                        autoExpanded={expenseAutoExpanded}
+                        missingRates={categoryConversion.expenseMissingRates}
+                        onCategoryModeChange={setCategoryMode}
+                        onReturnToParents={() => setExpenseParentId(null)}
+                        onSelectCategory={(slice) => selectCategory("expense", slice)}
+                        parentName={expenseParentName}
+                        slices={expenseSlices}
+                    />
 
                     <div className="visual-dashboard-right-column">
                     <section aria-labelledby="visual-money-title" className="visual-dashboard-card visual-dashboard-money" data-qa="visual-money">
@@ -313,7 +133,16 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
                         <VisualAccountDistribution data={data} error={moneyError} key={selectedLinkedUserId ?? "self"} pending={moneyPending} />
                     </section>
 
-                    <IncomeDistribution data={data} pending={categoryPending} error={categoryError} unavailable={unavailable} />
+                    <IncomeDistribution
+                        {...distributionState}
+                        autoExpanded={incomeAutoExpanded}
+                        canDrill={(slice) => Boolean(categoriesQuery.currentData?.some((category) => category.parentId === slice.id))}
+                        missingRates={categoryConversion.incomeMissingRates}
+                        onReturnToParents={() => setIncomeParentId(null)}
+                        onSelectCategory={(slice) => selectCategory("income", slice)}
+                        parentName={incomeParentName}
+                        slices={incomeSlices}
+                    />
                     </div>
 
                     <section aria-labelledby="visual-flow-title" className="visual-dashboard-card visual-dashboard-flow" data-qa="visual-flow">
@@ -325,13 +154,20 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
                                 : cashFlowConversion && !cashFlowConversion.isComplete ? unavailable(missingCashFlowRates) : (
                                     <div className="visual-dashboard-flow__layout">
                                         <div className="visual-dashboard-flow__bars" aria-label={t("dashboard.cashFlow.summaryTitle")}>
-                                            {cashFlowChartData.map((item) => (
-                                                <button disabled={!hasReportingAccounts} data-flow={item.key} className={`visual-dashboard-flow__row visual-dashboard-flow__row--${item.key}`} key={item.key} onClick={() => openFlow(item.key === "income" ? "income" : "expense")} type="button">
-                                                    <span className="visual-dashboard-flow__label">{item.key === "income" ? <ArrowUp size={16} aria-hidden="true" /> : <ArrowDown size={16} aria-hidden="true" />}{item.label}</span>
-                                                    <Num currency={baseCurrency} currencySize="sm" fractionDigits={dashboardFractionDigits(item.value)} kind={item.key === "income" ? "income" : "expense"} locale={locale} signage="negative-only" value={item.key === "income" ? item.value : -item.value} />
-                                                    <span aria-hidden="true" className="visual-dashboard-flow__track"><span data-qa="visual-flow-bar" style={{ width: `${flowMaximum > 0 ? item.value / flowMaximum * 100 : 0}%` }} /></span>
-                                                </button>
-                                            ))}
+                                            <IncomeExpenseComparison
+                                                income={cashFlowChartData[0].value}
+                                                expense={cashFlowChartData[1].value}
+                                                renderRow={(flow, bar) => {
+                                                    const item = cashFlowChartData[flow === "income" ? 0 : 1];
+                                                    return (
+                                                        <button disabled={!hasReportingAccounts} data-flow={flow} className={`visual-dashboard-flow__row visual-dashboard-flow__row--${flow}`} onClick={() => openFlow(flow)} type="button">
+                                                            <span className="visual-dashboard-flow__label">{flow === "income" ? <ArrowUp size={16} aria-hidden="true" /> : <ArrowDown size={16} aria-hidden="true" />}{item.label}</span>
+                                                            <Num currency={baseCurrency} currencySize="sm" fractionDigits={dashboardFractionDigits(item.value)} kind={flow} locale={locale} signage="negative-only" value={flow === "income" ? item.value : -item.value} />
+                                                            {bar}
+                                                        </button>
+                                                    );
+                                                }}
+                                            />
                                         </div>
                                         <div data-qa="visual-flow-result" className={`visual-dashboard-result visual-dashboard-result--${monthlyResult < 0 ? "negative" : monthlyResult > 0 ? "positive" : "neutral"}`} role="status">
                                             <span aria-hidden="true" className="visual-dashboard-result__icon">{monthlyResult < 0 ? <ArrowDown size={23} /> : monthlyResult > 0 ? <ArrowUp size={23} /> : <ArrowRight size={23} />}</span>

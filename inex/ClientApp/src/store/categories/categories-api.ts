@@ -37,6 +37,7 @@ interface UpdateCategoryArgs {
 export type CategoriesQueryArgs = string | {
   mode: string;
   linkedUserId?: number | null;
+  sessionUserId?: number;
 };
 
 function normalizeCategoriesQueryArgs(args: CategoriesQueryArgs) {

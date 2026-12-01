@@ -1,5 +1,5 @@
 import * as React from "react";
-import { BarChart3, CalendarDays, PieChart, Target } from "lucide-react";
+import { BarChart3, CalendarDays, ChartNoAxesCombined, PieChart, Target } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useOutletContext } from "react-router-dom";
@@ -17,6 +17,15 @@ interface ReportCard {
 }
 
 const cards: ReportCard[] = [
+    {
+        id: "overview",
+        titleKey: "reports.overview.title",
+        descriptionKey: "reports.overview.description",
+        metricLabelKey: "reports.hub.metricPeriod",
+        metricValueKey: "reports.overview.presets.custom",
+        sectionKey: "reports.overview.section",
+        icon: ChartNoAxesCombined,
+    },
     {
         id: "category",
         titleKey: "reports.categoryReport",
@@ -69,9 +78,8 @@ const ReportList = () => {
                                 ? periodLabel
                                 : t(card.metricValueKey);
                             const interval = period.format("YYYY-MM");
-                            const target = card.id === "history"
-                                ? `/reports/history?year=${period.year()}`
-                                : `/reports/${card.id}?interval=${interval}`;
+                            const target = card.id === "overview" ? "/reports/overview" : card.id === "history"
+                                ? `/reports/history?year=${period.year()}` : `/reports/${card.id}?interval=${interval}`;
 
                             return (
                                 <button

@@ -57,6 +57,9 @@ export const reportApi = createApi({
   baseQuery: axiosBaseQuery,
   tagTypes: ["CategoryReport", "HistoryReport"],
   endpoints: (builder) => ({
+    getReportingCurrencies: builder.query<Array<{ id: number; key: string }>, void>({
+      query: () => ({ url: "/currencies" }),
+    }),
     getFamilyStatistics: builder.query<FamilyStatistics, FamilyStatisticsParams>({
       query: ({ year, month }) => ({ url: "/reports/family", params: { year, month } }),
       keepUnusedDataFor: 0,
@@ -82,4 +85,6 @@ export const reportApi = createApi({
   }),
 });
 
-export const { useGetCategoryReportQuery, useGetHistoryReportQuery, useGetFamilyStatisticsQuery } = reportApi;
+export const {
+  useGetCategoryReportQuery, useGetHistoryReportQuery, useGetFamilyStatisticsQuery, useGetReportingCurrenciesQuery,
+} = reportApi;

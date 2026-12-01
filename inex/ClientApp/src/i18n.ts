@@ -7,7 +7,7 @@ function syncDayjsLocale(lang: string) {
     dayjs.locale(lang === "ru" ? "ru" : "en");
 }
 
-const localeResourceVersion = "2026-11-23-categories-overview";
+const localeResourceVersion = "2026-11-27-financial-overview";
 
 i18n
     .use(HttpBackend)
