@@ -12,12 +12,12 @@ export const parseDashboardMonth = (value: string | null, currentMonth: string):
     return isSupportedDashboardMonth(month) && month.format("YYYY-MM") === value && value < currentMonth ? value : null;
 };
 
-export const useDashboardMonth = (enabled: boolean, utcCalendar = false) => {
+export const useDashboardMonth = (utcCalendar = false) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const readCurrentMonth = () => utcCalendar ? new Date().toISOString().slice(0, 7) : dayjs().format("YYYY-MM");
     const [currentMonth, setCurrentMonth] = useState(readCurrentMonth);
     const requestedMonth = searchParams.get("month");
-    const historicalMonth = enabled ? parseDashboardMonth(requestedMonth, currentMonth) : null;
+    const historicalMonth = parseDashboardMonth(requestedMonth, currentMonth);
     const selectedMonth = historicalMonth ?? currentMonth;
 
     useEffect(() => {
@@ -39,12 +39,12 @@ export const useDashboardMonth = (enabled: boolean, utcCalendar = false) => {
 
     // Canonical current mode keeps following calendar rollover, including an explicit current URL.
     useEffect(() => {
-        if (enabled && requestedMonth !== null && !historicalMonth) {
+        if (requestedMonth !== null && !historicalMonth) {
             const next = new URLSearchParams(searchParams);
             next.delete("month");
             setSearchParams(next, { replace: true });
         }
-    }, [enabled, historicalMonth, requestedMonth, searchParams, setSearchParams]);
+    }, [historicalMonth, requestedMonth, searchParams, setSearchParams]);
 
     const selectMonth = (month: Dayjs | null) => {
         if (!month || !isSupportedDashboardMonth(month)) return;

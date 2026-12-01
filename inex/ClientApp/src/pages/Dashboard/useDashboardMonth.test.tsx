@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { parseDashboardMonth, useDashboardMonth } from "./useDashboardMonth";
 
-const Probe = ({ enabled = true, utcCalendar = false }: { enabled?: boolean; utcCalendar?: boolean }) => {
-    const month = useDashboardMonth(enabled, utcCalendar);
+const Probe = ({ utcCalendar = false }: { utcCalendar?: boolean }) => {
+    const month = useDashboardMonth(utcCalendar);
     const location = useLocation();
     const navigate = useNavigate();
     return <>
@@ -19,7 +19,7 @@ const Probe = ({ enabled = true, utcCalendar = false }: { enabled?: boolean; utc
         <button onClick={() => navigate(-1)}>Back</button>
     </>;
 };
-const open = (entry = "/dashboard", enabled = true) => render(<MemoryRouter initialEntries={[entry]}><Probe enabled={enabled} /></MemoryRouter>);
+const open = (entry = "/dashboard") => render(<MemoryRouter initialEntries={[entry]}><Probe /></MemoryRouter>);
 
 describe("visual dashboard month navigation", () => {
     beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 0, 15, 12)); });
@@ -70,12 +70,6 @@ describe("visual dashboard month navigation", () => {
         open("/dashboard?month=2025-12");
         act(() => { vi.advanceTimersByTime(3000); });
         expect(screen.getByTestId("month")).toHaveTextContent("2025-12");
-    });
-
-    it("ignores historical selection in classic mode without rewriting its URL", () => {
-        open("/dashboard?month=2025-12", false);
-        expect(screen.getByTestId("month")).toHaveTextContent("2026-01");
-        expect(screen.getByTestId("url")).toHaveTextContent("?month=2025-12");
     });
 
     it("keeps family month aligned with the server UTC calendar before rollover", () => {

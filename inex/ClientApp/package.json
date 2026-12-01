@@ -51,7 +51,7 @@
     "visual-qa:auth": "node visual-qa/auth.mjs",
     "visual-qa:budgets": "node visual-qa/budgets.mjs",
     "visual-qa:categories": "node visual-qa/categories.mjs",
-    "visual-qa:dashboard": "node visual-qa/dashboard.mjs",
+    "visual-qa:dashboard": "node visual-qa/visual-dashboard.mjs",
     "visual-qa:family-dashboard": "node visual-qa/family-dashboard.mjs",
     "visual-qa:visual-dashboard": "node visual-qa/visual-dashboard.mjs",
     "visual-qa:personal-transfers": "node visual-qa/personal-dashboard-transfers.mjs",

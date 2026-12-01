@@ -12,6 +12,8 @@ npm run visual-qa:auth
 npm run visual-qa:budgets
 npm run visual-qa:categories
 npm run visual-qa:dashboard
+npm run visual-qa:family-dashboard
+npm run visual-qa:personal-transfers
 npm run visual-qa:hero-consistency
 npm run visual-qa:profile
 npm run visual-qa:reports
@@ -25,7 +27,9 @@ Output is refreshed under:
 - `docs/implementation/visual-qa/auth/`
 - `docs/implementation/visual-qa/budgets/`
 - `docs/implementation/visual-qa/categories/`
-- `docs/implementation/visual-qa/dashboard/`
+- `docs/implementation/visual-qa/visual-dashboard/` (both `visual-qa:dashboard` and `visual-qa:visual-dashboard`)
+- `docs/implementation/visual-qa/family-dashboard/`
+- `docs/implementation/visual-qa/personal-dashboard-transfers/`
 - `docs/implementation/visual-qa/hero-consistency/`
 - `docs/implementation/visual-qa/profile/`
 - `docs/implementation/visual-qa/reports/`
@@ -104,10 +108,10 @@ Reports coverage currently includes:
 
 Dashboard coverage currently includes:
 
-- populated dashboard at 1440px, 1024px, 390px, and 360px
-- first-use empty dashboard at 390px
-- controlled month-summary load-error at 390px
-- controlled net-worth load-error at 390px
+- populated Dashboard at 1440px, 1024px, 390px, and 360px
+- root redirect, Dashboard navigation from Settings, and a historical bookmark with a retired Dashboard preference
+- month navigation, category charts, cash flow, favorite accounts, and linked-account scope
+- empty activity and controlled account, category, summary, and missing-rate states
 
 Hero consistency coverage currently includes:
 

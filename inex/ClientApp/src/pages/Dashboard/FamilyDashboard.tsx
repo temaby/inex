@@ -25,7 +25,7 @@ const FamilyDashboard = () => {
     const userId = useAppSelector((state) => state.auth.user?.id);
     const links = useAppSelector((state) => state.linkedAccount.linkState?.linkedAccounts);
     const membershipKey = (links ?? []).map((account) => account.id).sort((a, b) => a - b).join(",");
-    const { selectedMonth, currentMonth, isHistoricalMonth, selectMonth } = useDashboardMonth(true, true);
+    const { selectedMonth, currentMonth, isHistoricalMonth, selectMonth } = useDashboardMonth(true);
     const query = useGetFamilyStatisticsQuery({
         year: Number(selectedMonth.slice(0, 4)), month: Number(selectedMonth.slice(5)),
         sessionUserId: userId ?? 0, membershipKey,

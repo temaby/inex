@@ -1,15 +1,14 @@
 import path from "node:path";
-import { visualQaConfig as dashboard } from "./dashboard.mjs";
+import { clientRoot, createDashboardFixtureApiHandler, dashboardFixture, repoRoot } from "./dashboard-fixture.mjs";
 import {
   buildCommonChecks, evaluate, fixedDateInitScript, jsonResponse, problemResponse,
   runBrowserState, runVisualQaScript, wait, waitFor,
 } from "./harness.mjs";
 
 const fixedNow = "2026-04-30T12:00:00.000Z";
-const outputDir = path.join(dashboard.repoRoot, "docs/implementation/visual-qa/family-dashboard");
+const outputDir = path.join(repoRoot, "docs/implementation/visual-qa/family-dashboard");
 const states = [
   ...[1440, 1024, 390, 360].map((width) => ({ name: `populated-${width}`, scenario: "populated", width })),
-  { name: "classic-1440", scenario: "classic", width: 1440 },
   { name: "west-1440", scenario: "west", width: 1440, timezoneId: "America/Los_Angeles" },
   { name: "month-boundary-390", scenario: "month-boundary", width: 390, timezoneId: "Europe/Warsaw", fixedNow: "2026-05-01T00:30:00+02:00" },
   { name: "trailing-slash-390", scenario: "trailing-slash", width: 390, routePath: "/dashboard/" },
@@ -59,7 +58,7 @@ function familyFixture(scenario, month) {
 }
 
 function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef) {
-  const fallback = dashboard.createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef);
+  const fallback = createDashboardFixtureApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef);
   let linkReads = 0;
   let lastScenario;
   return async (event, client) => {
@@ -118,12 +117,12 @@ async function applyInteraction(client, state) {
     await waitFor(client, "location.search.includes('month=2026-03') && Boolean(document.querySelector('[data-qa=family-context]'))");
   } else if (state.scenario === "self" || state.scenario === "individual") {
     await chooseWorkspace(client, state.scenario === "self" ? "My data" : "Anna");
-    await waitFor(client, "!document.querySelector('[data-qa=family-dashboard]') && Boolean(document.querySelector('[data-qa=dashboard-position], [data-qa=visual-money]'))");
+    await waitFor(client, "!document.querySelector('[data-qa=family-dashboard]') && Boolean(document.querySelector('[data-qa=visual-money]'))");
   } else if (state.scenario === "route-reset") {
     await evaluate(client, "document.querySelector('.r-bottom-nav__item:nth-child(3)').click()");
     await waitFor(client, "location.pathname === '/accounts'");
     await evaluate(client, "document.querySelector('.r-bottom-nav__item:first-child').click()");
-    await waitFor(client, "location.pathname === '/dashboard' && !document.querySelector('[data-qa=family-dashboard]') && Boolean(document.querySelector('[data-qa=dashboard-position], [data-qa=visual-money]'))");
+    await waitFor(client, "location.pathname === '/dashboard' && !document.querySelector('[data-qa=family-dashboard]') && Boolean(document.querySelector('[data-qa=visual-money]'))");
   }
   await wait(100);
 }
@@ -137,7 +136,7 @@ async function collectMetrics(client, state) {
     const style = nav ? getComputedStyle(nav) : null;
     const bottomNavVisible = Boolean(nav && style.display !== 'none' && rect.height > 0);
     const family = document.querySelector('[data-qa=family-dashboard]');
-    const content = family ?? document.querySelector('.visual-dashboard-workspace, .dashboard-workspace');
+    const content = family ?? document.querySelector('.visual-dashboard-workspace');
     return {
       hasHorizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1,
       bottomNavVisible,
@@ -188,13 +187,12 @@ function collectAdditionalFailures(results) {
 }
 
 export const visualQaConfig = {
-  clientRoot: dashboard.clientRoot, repoRoot: dashboard.repoRoot, outputDir, defaultPort: 53147,
-  fixture: dashboard.fixture, states, createApiHandler, collectAdditionalFailures,
+  clientRoot, repoRoot, outputDir, defaultPort: 53147,
+  fixture: dashboardFixture, states, createApiHandler, collectAdditionalFailures,
   runState: (args) => runBrowserState({
     ...args, routePath: args.state.routePath ?? "/dashboard",
-    initScript: `${fixedDateInitScript(args.state.fixedNow ?? fixedNow, args.state.scenario === "russian" ? "ru" : "en")}
-      localStorage.setItem('inex.dashboard.variant.user-1', ${JSON.stringify(args.state.scenario === "classic" ? "classic" : "visual")});`,
-    waitForReady: (client) => waitFor(client, "Boolean(document.querySelector('.inex-linked-account-select')) && Boolean(document.querySelector('[data-qa=dashboard-position], [data-qa=visual-money]'))"),
+    initScript: fixedDateInitScript(args.state.fixedNow ?? fixedNow, args.state.scenario === "russian" ? "ru" : "en"),
+    waitForReady: (client) => waitFor(client, "Boolean(document.querySelector('.inex-linked-account-select')) && Boolean(document.querySelector('[data-qa=visual-money]'))"),
     applyInteraction, collectMetrics,
   }),
   buildSummary: ({ stateResults, requestLog, unhandledApiRequests, failures }) => ({
