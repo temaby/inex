@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import { InExButton, Num } from "../../components/primitives";
 import { transactionsDefaultFilter } from "../../store/transactions/transactions-slice";
-import { getCurrencyFractionDigits } from "../../utils/formatAmount";
 import { ExpenseDistribution } from "../Dashboard/ExpenseDistribution";
 import { IncomeDistribution } from "../Dashboard/IncomeDistribution";
 import { IncomeExpenseComparison } from "../Dashboard/IncomeExpenseComparison";
@@ -14,32 +13,62 @@ import {
 import { buildTransactionFilterSearch } from "../Transactions/transaction-filter-url";
 import type { ReportsHubContext } from "../Reports";
 import { getOverviewTransactionRange, type OverviewPeriod, type OverviewRange } from "./financial-overview-period";
+import {
+    createOverviewRounder, getOverviewCategoryChanges, getOverviewSummary, getOverviewTotals,
+} from "./financial-overview-comparison";
+import OverviewChange from "./OverviewChange";
 import ReportSummaryMetrics from "./ReportSummaryMetrics";
 import { useFinancialOverviewData } from "./useFinancialOverviewData";
 
 const flows = ["income", "expense"] as const;
+type OverviewData = ReturnType<typeof useFinancialOverviewData>;
+type CategoryParents = Partial<Record<DashboardFlow, number>>;
 
-function OverviewResults({ data, range }: { data: ReturnType<typeof useFinancialOverviewData>; range: OverviewRange }) {
+function useOverviewDistributions(
+    conversion: OverviewData["conversion"] | undefined, categories: OverviewData["categories"],
+    otherLabel: string, mode: DashboardCategoryMode, parents: CategoryParents,
+) {
+    const rows = conversion?.rows;
+    const missingRows = conversion?.missingRows;
+    const grouped = useMemo(() => {
+        if (!rows) return undefined;
+        const build = (flow: DashboardFlow) => buildDashboardCategorySlices({
+            categories, reportData: rows, flow, mode: "parent", otherLabel,
+        });
+        return { income: build("income"), expense: build("expense") };
+    }, [rows, categories, otherLabel]);
+    const visible = useMemo(() => {
+        if (!rows || !grouped) return undefined;
+        const build = (flow: DashboardFlow) => mode === "parent" && parents[flow] == null
+            ? grouped[flow] : buildDashboardCategorySlices({
+                categories, reportData: rows, flow, mode, selectedParentId: parents[flow], otherLabel,
+            });
+        return { income: build("income"), expense: build("expense") };
+    }, [rows, categories, mode, otherLabel, grouped, parents]);
+    const incomplete = useMemo(() => {
+        if (!missingRows?.length) return undefined;
+        const build = (flow: DashboardFlow) => buildDashboardCategorySlices({
+            categories, reportData: missingRows, flow, mode, selectedParentId: parents[flow], otherLabel,
+        });
+        return { income: build("income"), expense: build("expense") };
+    }, [missingRows, categories, mode, otherLabel, parents]);
+    return { grouped, visible, incomplete };
+}
+
+function OverviewResults({ data, range, comparing }: {
+    data: OverviewData;
+    range: OverviewRange;
+    comparing: boolean;
+}) {
     const { t, i18n } = useTranslation();
     const navigate = useNavigate();
     const [mode, setMode] = useState<DashboardCategoryMode>("parent");
-    const [parents, setParents] = useState<Partial<Record<DashboardFlow, number>>>({});
-    const { conversion, categories, currency } = data;
+    const [parents, setParents] = useState<CategoryParents>({});
+    const { conversion, categories, currency, reference } = data;
     const otherLabel = t("dashboard.categories.other");
-    const parentDistributions = useMemo(() => {
-        const build = (flow: DashboardFlow) => buildDashboardCategorySlices({
-            categories, reportData: conversion.rows, flow, mode: "parent", otherLabel,
-        });
-        return { income: build("income"), expense: build("expense") };
-    }, [conversion.rows, categories, otherLabel]);
-    const distributions = useMemo(() => {
-        const build = (flow: DashboardFlow) => mode === "parent" && parents[flow] == null
-            ? parentDistributions[flow]
-            : buildDashboardCategorySlices({
-                categories, reportData: conversion.rows, flow, mode, selectedParentId: parents[flow], otherLabel,
-            });
-        return { income: build("income"), expense: build("expense") };
-    }, [conversion.rows, categories, mode, otherLabel, parentDistributions, parents]);
+    const round = useMemo(() => createOverviewRounder(currency), [currency]);
+    const primary = useOverviewDistributions(conversion, categories, otherLabel, mode, parents);
+    const previous = useOverviewDistributions(reference?.conversion, categories, otherLabel, mode, parents);
 
     if (data.error) return (
         <Alert type="error" showIcon message={t("reports.overview.error")}
@@ -51,23 +80,62 @@ function OverviewResults({ data, range }: { data: ReturnType<typeof useFinancial
         </div>
     );
 
-    const totals = {
-        income: parentDistributions.income.reduce((sum, slice) => sum + slice.amount, 0),
-        expense: parentDistributions.expense.reduce((sum, slice) => sum + slice.amount, 0),
-    };
+    const totals = getOverviewTotals(primary.grouped ?? { income: [], expense: [] });
     const missingRates = { income: conversion.incomeMissingRates, expense: conversion.expenseMissingRates };
     const missing = [...new Set([...missingRates.income, ...missingRates.expense])];
-    const amountFormat = new Intl.NumberFormat("en", { useGrouping: false, maximumFractionDigits: getCurrencyFractionDigits(currency) });
-    const displayAmount = (value: number) => Number(amountFormat.format(value));
-    const displayedIncome = displayAmount(totals.income);
-    const displayedExpense = displayAmount(totals.expense);
-    const result = displayAmount(displayedIncome - displayedExpense);
+    const summary = getOverviewSummary(totals, round);
+    const referenceSummary = previous.grouped && getOverviewSummary(getOverviewTotals(previous.grouped), round);
+    const referenceRates = reference?.conversion;
+    const referenceMissing = [...new Set([
+        ...(referenceRates?.incomeMissingRates ?? []), ...(referenceRates?.expenseMissingRates ?? []),
+    ])];
+    const comparisonPending = Boolean(reference?.pending && !reference.error);
+    const comparisonReady = Boolean(reference && !reference.pending && !reference.error);
+    const canCompare = (flow: DashboardFlow) => comparisonReady && !missingRates[flow].length
+        && !(flow === "income" ? referenceRates?.incomeMissingRates.length : referenceRates?.expenseMissingRates.length);
+    const result = summary.result;
     const resultTone = result > 0 ? "income" : result < 0 ? "expense" : "neutral";
     const reportLabel = (key: string) => t(`reports.overview.${key}`);
     const formatMoney = (value: number, tone: "income" | "expense" | "neutral", signed = false) => (
         <Num value={value} kind={tone} currency={currency} currencySize="sm" fractionDigits="currency"
             locale={i18n.language} signage={signed ? "signed" : "color-only"} suppressRoundedZeroSign wrap />
     );
+    const comparisonDetail = (metric: DashboardFlow | "result") => {
+        if (!comparing) return undefined;
+        const available = metric === "result" ? flows.every(canCompare) : canCompare(metric);
+        const change = available && referenceSummary ? round(summary[metric] - referenceSummary[metric]) : undefined;
+        return <OverviewChange change={change} currency={currency} metric={metric} pending={comparisonPending} />;
+    };
+
+    const categoryComparison = (flow: DashboardFlow) => {
+        if (!comparing) return undefined;
+        const changes = comparisonReady && previous.visible ? getOverviewCategoryChanges(
+            primary.visible?.[flow] ?? [], previous.visible[flow], round, primary.incomplete?.[flow], previous.incomplete?.[flow],
+        ) : undefined;
+        const labels = new Map<string | undefined, number>();
+        changes?.forEach(({ label }) => labels.set(label, (labels.get(label) ?? 0) + 1));
+        const label = reportLabel(flow === "income" ? "incomeCategoryChanges" : "expenseCategoryChanges");
+        return (
+            <section className="overview-category-changes" aria-label={label}>
+                <h3>{label}</h3>
+                {changes?.length ? (
+                    <ul>
+                        {changes.map(({ id, label, referenceOnly, change }) => (
+                            <li key={id}>
+                                <span>
+                                    {label}
+                                    {(labels.get(label) ?? 0) > 1 && <small>{categories.find((category) => category.id === id)?.key}</small>}
+                                    {referenceOnly && <small>{reportLabel(flow === "income" ? "noCurrentCategoryIncome" : "noCurrentCategorySpending")}</small>}
+                                </span>
+                                <OverviewChange change={change} currency={currency} metric={flow} />
+                            </li>
+                        ))}
+                    </ul>
+                ) : <OverviewChange change={changes ? 0 : undefined} currency={currency} metric={flow}
+                    pending={comparisonPending} />}
+            </section>
+        );
+    };
 
     const selectCategory = (flow: DashboardFlow, slice: DashboardCategorySlice) => {
         if (slice.id == null) return;
@@ -85,7 +153,7 @@ function OverviewResults({ data, range }: { data: ReturnType<typeof useFinancial
     const distributionProps = (flow: DashboardFlow) => ({
         baseCurrency: currency,
         categoryMode: mode,
-        slices: distributions[flow],
+        slices: primary.visible?.[flow] ?? [],
         parentName: categories.find((category) => category.id === parents[flow])?.name,
         scopeKey: data.scopeKey,
         pending: false,
@@ -98,6 +166,7 @@ function OverviewResults({ data, range }: { data: ReturnType<typeof useFinancial
             total: totals[flow],
             totalLabel: reportLabel(flow === "income" ? "periodIncome" : "periodExpenses"),
             emptyLabel: reportLabel(flow === "income" ? "emptyIncome" : "emptyExpenses"),
+            footer: categoryComparison(flow),
         },
     });
 
@@ -108,21 +177,30 @@ function OverviewResults({ data, range }: { data: ReturnType<typeof useFinancial
                 message={t("dashboard.visual.ratesMissing", { currencies: missing.join(", ") })}
                 action={<InExButton kind="ghost" size="sm" onClick={data.retryRates}>{t("reports.retry")}</InExButton>}
             />}
+            {reference?.error && <Alert type="warning" showIcon message={reportLabel("comparisonError")}
+                action={<InExButton kind="ghost" size="sm" onClick={reference.retry}>{t("reports.retry")}</InExButton>} />}
+            {reference && !reference.pending && !reference.error && referenceMissing.length > 0 && <Alert
+                type="warning" showIcon
+                message={t("reports.overview.comparisonRatesMissing", { currencies: referenceMissing.join(", ") })}
+                action={<InExButton kind="ghost" size="sm" onClick={reference.retryRates}>{t("reports.retry")}</InExButton>}
+            />}
             <section className="report-summary" aria-label={reportLabel("summary")}>
                 <ReportSummaryMetrics metrics={[
                     ...flows.map((flow) => ({
                         key: flow,
                         label: reportLabel(flow === "income" ? "income" : "expenses"),
                         value: missingRates[flow].length ? reportLabel("unavailable") : formatMoney(totals[flow], flow),
+                        detail: comparisonDetail(flow),
                     })),
                     {
                         key: "result", label: reportLabel("result"), highlight: true,
                         value: missing.length ? reportLabel("unavailable") : formatMoney(result, resultTone, true),
+                        detail: comparisonDetail("result"),
                     },
                 ]} />
-                {!missing.length && (displayedIncome > 0 || displayedExpense > 0) && (
+                {!missing.length && (summary.income > 0 || summary.expense > 0) && (
                     <div className="overview-comparison">
-                        <IncomeExpenseComparison income={displayedIncome} expense={displayedExpense} />
+                        <IncomeExpenseComparison income={summary.income} expense={summary.expense} />
                     </div>
                 )}
             </section>
@@ -140,12 +218,24 @@ function OverviewResults({ data, range }: { data: ReturnType<typeof useFinancial
 }
 
 export default function ReportFinancialOverview() {
-    const { overviewPeriod: { range } } = useOutletContext<ReportsHubContext & { overviewPeriod: OverviewPeriod }>();
-    const data = useFinancialOverviewData(range);
+    const { t } = useTranslation();
+    const { overviewPeriod, overviewComparison } = useOutletContext<ReportsHubContext & { overviewPeriod: OverviewPeriod }>();
+    const range = overviewComparison?.primary ?? overviewPeriod.range;
+    const data = useFinancialOverviewData(overviewPeriod.range, overviewComparison);
+    let comparisonStatus = "";
+    if (overviewComparison) {
+        const reference = data.reference;
+        const status = data.error || !reference || reference.error ? "comparisonUnavailable"
+            : data.pending || reference.pending ? "comparisonLoading" : "comparisonReady";
+        comparisonStatus = t(`reports.overview.${status}`);
+    }
 
     return (
-        <div className="reports-workspace financial-overview" aria-busy={data.pending}>
-            <OverviewResults data={data} key={data.scopeKey} range={range} />
-        </div>
+        <>
+            <span className="overview-comparison-status" aria-live="polite" aria-atomic="true">{comparisonStatus}</span>
+            <div className="reports-workspace financial-overview" aria-busy={data.pending}>
+                <OverviewResults data={data} key={data.scopeKey} range={range} comparing={Boolean(overviewComparison)} />
+            </div>
+        </>
     );
 }

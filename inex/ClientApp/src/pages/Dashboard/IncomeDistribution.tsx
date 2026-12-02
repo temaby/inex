@@ -170,6 +170,7 @@ export const IncomeDistribution = ({
                                 </div>
                             )}
             </Spin>
+            {period?.footer}
         </section>
     );
 };

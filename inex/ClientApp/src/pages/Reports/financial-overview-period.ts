@@ -15,6 +15,11 @@ export interface OverviewPeriod {
     range: OverviewRange;
 }
 
+export interface OverviewComparisonPeriod {
+    primary: OverviewRange;
+    reference: OverviewRange | null;
+}
+
 export const getOverviewTransactionRange = ([start, end]: OverviewRange): [number, number] => [
     start.startOf("day").unix(), end.endOf("day").unix(),
 ];
@@ -56,4 +61,41 @@ export function readOverviewPeriod(params: URLSearchParams, now = dayjs()): Over
 
     const preset = overviewPresets.find((value) => value === params.get("period")) ?? "currentMonth";
     return { preset, range: getOverviewPresetRange(preset, now) };
+}
+
+export function getOverviewComparisonPeriod(
+    { preset, range }: OverviewPeriod, now: Dayjs,
+): OverviewComparisonPeriod {
+    const [start, selectedEnd] = range;
+    // The existing presets select whole calendar periods. Compare their elapsed portion
+    // for the active month and year, without changing the preset or its saved dates.
+    const end = (preset === "currentMonth" || preset === "currentYear") && selectedEnd.isAfter(now, "day")
+        ? now.endOf("day") : selectedEnd;
+    const primary: OverviewRange = [start, end];
+    const monthStart = start.isSame(start.startOf("month"), "day");
+    const monthEnd = end.isSame(end.endOf("month"), "day");
+    const elapsedYear = (preset === "currentYear" && end.isBefore(selectedEnd, "day"))
+        || (preset === "custom" && start.isSame(now.startOf("year"), "day") && end.isSame(now, "day")
+            && !start.isSame(end, "month") && !end.isSame(now.endOf("year"), "day"));
+    let reference: OverviewRange;
+
+    if (elapsedYear) {
+        reference = [start.subtract(1, "year"), end.subtract(1, "year")];
+    } else if (monthStart && monthEnd) {
+        const monthCount = end.startOf("month").diff(start.startOf("month"), "month") + 1;
+        reference = [start.subtract(monthCount, "month"), start.subtract(1, "day")];
+    } else if (preset === "currentMonth" || (monthStart && start.isSame(now, "month") && end.isSame(now, "day"))) {
+        reference = [start.subtract(1, "month"), end.subtract(1, "month")];
+    } else {
+        const dayCount = end.startOf("day").diff(start.startOf("day"), "day") + 1;
+        reference = [start.subtract(dayCount, "day"), start.subtract(1, "day")];
+        if (reference[1].startOf("day").diff(reference[0].startOf("day"), "day") + 1 !== dayCount) {
+            return { primary, reference: null };
+        }
+    }
+
+    const [referenceStart, referenceEnd] = reference;
+    const validReference = reference.every(isOverviewDate)
+        && !referenceStart.isAfter(referenceEnd, "day") && referenceEnd.isBefore(start, "day");
+    return { primary, reference: validReference ? reference : null };
 }
