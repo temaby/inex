@@ -53,15 +53,15 @@ describe("category changes by stable identifier", () => {
 
     it("includes both one-sided categories with identical names and groups each descendant once", () => {
         expect(compare("parent")).toEqual([
-            { id: 1, label: "Home", referenceOnly: false, change: 10 },
-            { id: 4, label: "Food", referenceOnly: false, change: 10 },
-            { id: 5, label: "Food", referenceOnly: true, change: -8 },
+            { id: 1, label: "Home", referenceOnly: false, referenceAmount: 30, change: 10 },
+            { id: 4, label: "Food", referenceOnly: false, referenceAmount: 0, change: 10 },
+            { id: 5, label: "Food", referenceOnly: true, referenceAmount: 8, change: -8 },
         ]);
     });
 
     it("compares individual categories in subcategory mode and branches when drilling into a parent", () => {
         expect(compare("child").map(({ id, change }) => [id, change])).toEqual([[3, 20], [4, 10], [2, -10], [5, -8]]);
-        expect(compare("parent", 1)).toEqual([{ id: 2, label: "Food", referenceOnly: false, change: 10 }]);
+        expect(compare("parent", 1)).toEqual([{ id: 2, label: "Food", referenceOnly: false, referenceAmount: 30, change: 10 }]);
     });
 
     it("finds categories inside Other when they rank differently across periods", () => {

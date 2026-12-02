@@ -22,6 +22,9 @@ export const IncomeDistribution = ({
 }) => {
     const { t, i18n } = useTranslation();
     const titleId = useId();
+    const comparison = period?.comparison;
+    const changeId = (slice: DashboardCategorySlice) => `${titleId}-change-${slice.key}`;
+    const legendLabel = (slice: DashboardCategorySlice) => comparison?.getLabel(slice) ?? slice.label;
     const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
     const [focusedCategory, setFocusedCategory] = useState<string | null>(null);
     const [otherExpanded, setOtherExpanded] = useState(false);
@@ -95,7 +98,15 @@ export const IncomeDistribution = ({
             <div className="visual-dashboard-card__header">
                 <div>
                     <h2 id={titleId} ref={heading} tabIndex={-1}>{t("dashboard.visual.incomeTitle")}</h2>
-                    {parentName && !autoExpanded ? <p data-qa="visual-income-context">{parentName}</p> : null}
+                    {parentName && !autoExpanded ? <p data-qa="visual-income-context">
+                        {parentName}
+                        {compact && !pending && !error && !missingRates.length && slices.length > 0 && (
+                            <span className="visual-dashboard-income__context-total">
+                                <Num accessibleLabel={t("dashboard.visual.selectedTotal")} currency={baseCurrency} currencySize="sm"
+                                    fractionDigits="currency" kind="neutral" locale={locale} value={total} wrap />
+                            </span>
+                        )}
+                    </p> : null}
                 </div>
                 {parentName ? <InExButton aria-label={t("dashboard.visual.backToCategories")} icon={<ChevronLeft size={15} />} kind="ghost" onClick={returnToParents} size="sm">
                     {t("dashboard.visual.allCategories")}
@@ -127,7 +138,7 @@ export const IncomeDistribution = ({
                                             ))}
                                         </div>
                                     )}
-                                    {(!compact || parentName) && (
+                                    {!compact && (
                                         <div className={hasDonut ? "visual-dashboard-donut visual-dashboard-income__donut" : "visual-dashboard-income__total"}>
                                             {hasDonut ? <div className="visual-dashboard-donut__chart" aria-hidden="true" data-qa="visual-income-chart">
                                                 <ResponsiveContainer width="100%" height="100%">
@@ -158,28 +169,32 @@ export const IncomeDistribution = ({
                                         {slices.map((slice, index) => (
                                             <li key={slice.key}>
                                                 <button type="button" data-income-key={slice.key}
-                                                    aria-label={t("dashboard.visual.selectCategory", { category: slice.label, percentage: percentage(slice.amount), amount: money(slice.amount) })}
+                                                    aria-describedby={comparison ? changeId(slice) : undefined}
+                                                    aria-label={t("dashboard.visual.selectCategory", { category: legendLabel(slice), percentage: percentage(slice.amount), amount: money(slice.amount) })}
                                                     aria-expanded={slice.isOther ? otherExpanded : undefined}
                                                     className={highlighted === slice.key ? "is-highlighted" : undefined}
                                                     onFocus={() => setFocusedCategory(slice.key)} onBlur={() => setFocusedCategory(null)}
                                                     onMouseEnter={() => setHoveredCategory(slice.key)} onMouseLeave={() => setHoveredCategory(null)}
                                                     onClick={() => select(slice)}>
                                                     <span aria-hidden="true" className="visual-dashboard-swatch" style={{ background: INCOME_COLORS[index] }} />
-                                                    <span className="visual-dashboard-legend__name">{slice.label}</span>
+                                                    <span className="visual-dashboard-legend__name">{legendLabel(slice)}</span>
                                                     <strong className="visual-dashboard-legend__percentage">{percentage(slice.amount)}</strong>
                                                     <span className="visual-dashboard-legend__amount"><Num currency={baseCurrency} currencySize="sm" fractionDigits={period ? "currency" : dashboardFractionDigits(slice.amount)} kind="neutral" locale={locale} value={slice.amount} /></span>
+                                                    {comparison && <span className="visual-dashboard-legend__change">{comparison.renderChange(slice, changeId(slice))}</span>}
                                                     {slices.length === 1 && showDrillHint(slice) ? <span className="visual-dashboard-income__drill">{t("dashboard.visual.viewBreakdown")}<ChevronRight size={13} aria-hidden="true" /></span> : null}
                                                 </button>
                                                 {slice.isOther && otherExpanded && slice.members ? (
                                                     <ol className="visual-dashboard-legend__members">
                                                         {slice.members.map((member) => <li key={member.key}>
                                                             <button type="button" data-income-member-key={member.key}
-                                                                aria-label={t("dashboard.visual.selectCategory", { category: member.label, percentage: percentage(member.amount), amount: money(member.amount) })}
+                                                                aria-describedby={comparison ? changeId(member) : undefined}
+                                                                aria-label={t("dashboard.visual.selectCategory", { category: legendLabel(member), percentage: percentage(member.amount), amount: money(member.amount) })}
                                                                 onFocus={() => setFocusedCategory(member.key)} onBlur={() => setFocusedCategory(null)}
                                                                 onMouseEnter={() => setHoveredCategory(member.key)} onMouseLeave={() => setHoveredCategory(null)}
                                                                 onClick={() => select(member, "other")}>
-                                                                <span>{member.label} · {percentage(member.amount)}</span>
+                                                                <span>{legendLabel(member)} · {percentage(member.amount)}</span>
                                                                 <Num currency={baseCurrency} currencySize="sm" fractionDigits={period ? "currency" : 2} kind="neutral" locale={locale} value={member.amount} />
+                                                                {comparison && <span className="visual-dashboard-legend__change">{comparison.renderChange(member, changeId(member))}</span>}
                                                             </button>
                                                         </li>)}
                                                     </ol>
@@ -190,7 +205,7 @@ export const IncomeDistribution = ({
                                 </div>
                             )}
             </Spin>
-            {period?.footer}
+            {comparison?.disclosures}
         </section>
     );
 };

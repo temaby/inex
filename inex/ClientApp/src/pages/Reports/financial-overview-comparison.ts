@@ -25,6 +25,10 @@ export function getOverviewSummary(totals: ReturnType<typeof getOverviewTotals>,
     return { income, expense, result: round(income - expense) };
 }
 
+export function getOverviewCategoryAmountChange(current: number, reference: number, round: ReturnType<typeof createOverviewRounder>) {
+    return round(round(current) - round(reference));
+}
+
 export function getOverviewCategoryChanges(
     current: DashboardCategorySlice[], reference: DashboardCategorySlice[], round: ReturnType<typeof createOverviewRounder>,
     missingCurrent: DashboardCategorySlice[] = [], missingReference: DashboardCategorySlice[] = [],
@@ -44,12 +48,15 @@ export function getOverviewCategoryChanges(
         const previous = referenceById.get(id);
         const incompletePrimary = missingCurrentById.get(id);
         const incompletePrevious = missingReferenceById.get(id);
+        const currentAmount = primary?.amount ?? 0;
+        const referenceAmount = previous?.amount ?? 0;
         return {
             id,
             label: primary?.label ?? previous?.label ?? incompletePrimary?.label ?? incompletePrevious?.label,
             referenceOnly: !primary && !incompletePrimary,
+            referenceAmount,
             change: incompletePrimary || incompletePrevious
-                ? undefined : round(round(primary?.amount ?? 0) - round(previous?.amount ?? 0)),
+                ? undefined : getOverviewCategoryAmountChange(currentAmount, referenceAmount, round),
         };
     });
 }
