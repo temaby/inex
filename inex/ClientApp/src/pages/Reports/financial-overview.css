@@ -41,6 +41,10 @@
   font-size: var(--fs-12);
 }
 
+.financial-overview {
+  container: financial-overview / inline-size;
+}
+
 .financial-overview .report-summary__detail {
   font: var(--fw-medium) var(--fs-12)/var(--lh-normal) var(--font-sans);
 }
@@ -60,31 +64,130 @@
 
 .overview-comparison {
   display: grid;
-  gap: var(--space-1);
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  max-inline-size: 28rem;
   padding: var(--space-2) var(--space-4) var(--space-3);
+  color: var(--fg-2);
+  font-size: var(--fs-12);
+}
+
+.overview-comparison__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  overflow-wrap: anywhere;
 }
 
 .overview-comparison .visual-dashboard-flow__track {
+  grid-column: auto;
   height: 7px;
 }
 
 .overview-distributions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: var(--space-5);
 }
 
 .overview-distributions > .visual-dashboard-card {
   grid-area: auto;
   border-radius: var(--radius-3);
+  container: overview-distribution / inline-size;
 }
 
-.overview-distributions .visual-dashboard-income__donut {
-  max-width: 220px;
+.overview-distributions .visual-dashboard-expense-layout {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  max-inline-size: 760px;
+  margin-inline: auto;
 }
 
-.overview-distributions .visual-dashboard-income > .ant-spin-nested-loading {
-  margin-block: auto;
+.overview-distributions .visual-dashboard-expenses .visual-dashboard-donut {
+  max-width: 232px;
+}
+
+.overview-distributions .visual-dashboard-income__stack {
+  display: flex;
+  height: var(--space-3);
+  overflow: hidden;
+  background: var(--bg-muted);
+  border-radius: var(--radius-pill);
+}
+
+.overview-distributions .visual-dashboard-income__stack > button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+.overview-distributions .visual-dashboard-legend {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) max-content fit-content(42%);
+  gap: var(--space-1) var(--space-2);
+  padding-inline: var(--space-1);
+}
+
+.overview-distributions .visual-dashboard-legend > li,
+.overview-distributions > .visual-dashboard-card .visual-dashboard-legend > li > button {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.overview-distributions .visual-dashboard-legend > li > button {
+  column-gap: var(--space-2);
+  min-height: 36px;
+  padding: var(--space-1) 0;
+  line-height: var(--lh-snug);
+}
+
+.overview-distributions .visual-dashboard-legend__name {
+  font-size: var(--fs-14);
+}
+
+.overview-distributions .visual-dashboard-legend__percentage,
+.overview-distributions .visual-dashboard-legend > li > button > .visual-dashboard-legend__amount {
+  grid-column: auto;
+  text-align: end;
+}
+
+.overview-distributions .visual-dashboard-legend__members {
+  grid-column: 1 / -1;
+}
+
+@container financial-overview (min-width: 980px) {
+  .overview-distributions {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+@container overview-distribution (min-width: 512px) {
+  .overview-distributions .visual-dashboard-expense-layout {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: var(--space-4);
+  }
+
+  .overview-distributions .visual-dashboard-expenses .visual-dashboard-donut {
+    max-width: 288px;
+  }
+}
+
+@container overview-distribution (max-width: 340px) {
+  .overview-distributions .visual-dashboard-legend {
+    grid-template-columns: 10px minmax(0, 1fr) max-content;
+  }
+
+  .overview-distributions .visual-dashboard-legend > li > button > .visual-dashboard-legend__amount {
+    grid-column: 2 / -1;
+  }
+
+  .overview-distributions .visual-dashboard-expense-center [role="text"] {
+    font-size: var(--fs-16);
+  }
 }
 
 .overview-category-changes {
@@ -132,22 +235,6 @@
   gap: var(--space-2);
 }
 
-@media (min-width: 769px) and (max-width: 1100px) {
-  .overview-distributions .visual-dashboard-expense-layout {
-    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-    gap: var(--space-3);
-  }
-
-  .overview-distributions .visual-dashboard-expense-center__label {
-    font-size: var(--fs-12);
-    flex-shrink: 0;
-  }
-
-  .overview-distributions .visual-dashboard-expense-center [role="text"] {
-    font-size: var(--fs-16);
-  }
-}
-
 @media (max-width: 768px) {
   .overview-period .overview-period__preset,
   .overview-period .overview-period__range,
@@ -161,7 +248,7 @@
     overflow-y: auto;
   }
 
-  .overview-distributions {
-    grid-template-columns: minmax(0, 1fr);
+  .overview-distributions > .visual-dashboard-card .visual-dashboard-legend > li > button {
+    min-height: 44px;
   }
 }
