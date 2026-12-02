@@ -204,6 +204,21 @@ export const reportsVisualFixtureLinkedOverviewTransactions: TransactionResponse
   comment: null, tags: [], refs: [],
 }));
 
+export const reportsVisualFixtureDenseOverviewCategories = reportsVisualFixtureCategories.map((category) => ({
+  ...category,
+  parentId: null,
+  name: category.id === 401 ? "Groceries, household essentials and recurring family purchases" : category.name,
+}));
+
+export const reportsVisualFixtureDenseOverviewTransactions: TransactionResponse[] = ([
+  [401, -123456789.99], [402, -10.01], [403, -20], [404, -30], [405, -40],
+  [406, -50], [407, -60], [408, -70], [412, -80],
+  [408, 9580], [410, 200], [411, 100], [404, 60], [401, 40], [407, 19.99], [412, 0.01],
+] as const).map(([categoryId, amount], index) => ({
+  id: index + 2001, categoryId, amount, created: "2026-04-15T12:00:00", accountCurrency: "USD", accountId: 101,
+  comment: null, tags: [], refs: [],
+}));
+
 export const reportsVisualFixtureCategoryReport: CategoryReportResponse = {
   data: [
     {

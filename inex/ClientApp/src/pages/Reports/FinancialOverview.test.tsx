@@ -227,6 +227,7 @@ describe("Financial Overview report", () => {
         await act(async () => finishPrevious?.(transactionsResponse([])));
         expect(await screen.findByText("reports.overview.emptyIncome")).toBeVisible();
         expect(screen.getByText("reports.overview.emptyExpenses")).toBeVisible();
+        expect(document.querySelector('[data-qa="visual-income-stack"], [data-qa="visual-flow-bar"]')).toBeNull();
         expect(requestedTransactions()).toHaveLength(2);
         expect(apiClientMock.get).not.toHaveBeenCalledWith(expect.stringContaining("/exchange/rates/"), expect.anything());
     });
@@ -241,12 +242,22 @@ describe("Financial Overview report", () => {
         expect(within(income).getByRole("button", { name: /Salary 95\.2% \$200\.25/ })).toBeVisible();
         expect(within(income).getByRole("button", { name: /Living 4\.8% \$10\.00/ })).toBeVisible();
         expect(expenses.querySelectorAll(".recharts-pie-sector")).toHaveLength(2);
-        expect(income.querySelectorAll(".recharts-pie-sector")).toHaveLength(2);
+        expect(income.querySelector(".recharts-pie-sector")).toBeNull();
+        const segments = [...income.querySelectorAll<HTMLButtonElement>('[data-qa="visual-income-stack"] > button')];
+        const swatches = [...income.querySelectorAll<HTMLElement>(".visual-dashboard-swatch")];
+        expect(segments).toHaveLength(2);
+        expect(segments.map((segment) => segment.style.background)).toEqual(swatches.map((swatch) => swatch.style.background));
+        expect(Number.parseFloat(segments[0].style.width)).toBeCloseTo(200.25 / 210.25 * 100);
+        expect(Number.parseFloat(segments[1].style.width)).toBeCloseTo(10 / 210.25 * 100);
+        await user.hover(segments[1]);
+        expect(within(income).getByRole("button", { name: /Living 4\.8% \$10\.00/ })).toHaveClass("is-highlighted");
         const summary = within(screen.getByRole("region", { name: "reports.overview.summary" }));
         expect(summary.getByLabelText("primitives.kindLabel.income: 210.25 USD")).toBeVisible();
         expect(summary.getByLabelText("primitives.kindLabel.expense: 50.00 USD")).toBeVisible();
         expect(summary.getByLabelText("primitives.kindLabel.income: +160.25 USD")).toBeVisible();
         const bars = container.querySelectorAll<HTMLElement>('[data-qa="visual-flow-bar"]');
+        expect([...container.querySelectorAll(".overview-comparison__row")].map((row) => row.textContent))
+            .toEqual(["reports.overview.income", "reports.overview.expenses"]);
         expect(bars).toHaveLength(2);
         expect(bars[0].style.width).toBe("100%");
         expect(Number.parseFloat(bars[1].style.width)).toBeCloseTo(50 / 210.25 * 100);
@@ -259,6 +270,7 @@ describe("Financial Overview report", () => {
         await user.click(within(expenses).getByText("dashboard.visual.subcategories"));
         const groceries = within(expenses).getByRole("button", { name: /Living \/ Groceries 60% \$30\.00/ });
         expect(groceries).toBeVisible();
+        expect(within(income).getByRole("button", { name: /Living \/ Groceries 4\.8% \$10\.00/ })).toBeVisible();
         expect(screen.getByLabelText("Test route")).toHaveTextContent("/reports/overview?start=2024-12-31&end=2025-01-01");
         expect(requestedTransactions()).toHaveLength(1);
 
@@ -266,6 +278,37 @@ describe("Financial Overview report", () => {
         expect(screen.getByText("Transaction drill-down")).toBeVisible();
         const drillDown = new URL(screen.getByLabelText("Test route").textContent ?? "", "https://inex.example.test");
         expect(drillDown.searchParams.get("filter")).toBe("categoryIds:11;start:2024-12-31;end:2025-01-01;type:expense;");
+    });
+
+    it("keeps all income categories accessible and shows tiny positive shares", async () => {
+        getTransactions = () => transactionsResponse([
+            transaction(20, 2000), transaction(21, 100), transaction(10, 40),
+            transaction(12, 20), transaction(13, 0.01),
+        ]);
+        const user = userEvent.setup();
+        const { container } = renderReports();
+        const income = within(await screen.findByRole("region", { name: "dashboard.visual.incomeTitle" }));
+        const other = await income.findByRole("button", { name: /dashboard\.categories\.other.*\$0\.01/ });
+        const stack = container.querySelectorAll<HTMLButtonElement>('[data-qa="visual-income-stack"] > button');
+        expect(stack).toHaveLength(5);
+        expect(Number.parseFloat(stack[4].style.width)).toBeCloseTo(0.01 / 2160.01 * 100, 8);
+        await user.click(stack[4]);
+        expect(other).toHaveAttribute("aria-expanded", "true");
+        const travel = income.getByRole("button", { name: /Travel dashboard\.visual\.smallShare 0\.1% \$0\.01/ });
+        expect(travel).toBeVisible();
+        await user.click(travel);
+        expect(screen.getByLabelText("Test route")).toHaveTextContent("categoryIds%3A13");
+    });
+
+    it("withholds the income bar when income conversion is incomplete", async () => {
+        getTransactions = () => transactionsResponse([
+            transaction(20, 100), transaction(21, 10, "EUR"), transaction(11, -30),
+        ]);
+        const { container } = renderReports();
+        const income = within(await screen.findByRole("region", { name: "dashboard.visual.incomeTitle" }));
+        expect(await income.findByText("reports.overview.distributionUnavailable")).toBeVisible();
+        expect(container.querySelector('[data-qa="visual-income-stack"], [data-qa="visual-flow-bar"]')).toBeNull();
+        expect(screen.getByRole("button", { name: /Living 100% \$30\.00/ })).toBeVisible();
     });
 
     it("keeps the same date range while switching owner and hides incomplete linked totals", async () => {

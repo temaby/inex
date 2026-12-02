@@ -15,9 +15,10 @@ const INCOME_COLORS = ["#319b88", "#69b6c7", "#7099ca", "#8bbda1", "#b1c8ce"];
 
 export const IncomeDistribution = ({
     baseCurrency, categoryMode, slices: incomeSlices, parentName, autoExpanded, scopeKey, pending, error,
-    missingRates, unavailable, onReturnToParents, onSelectCategory, canDrill, period,
+    missingRates, unavailable, onReturnToParents, onSelectCategory, canDrill, period, variant = "donut",
 }: CategoryDistributionProps & {
     canDrill?: (slice: DashboardCategorySlice) => boolean;
+    variant?: "donut" | "compact";
 }) => {
     const { t, i18n } = useTranslation();
     const titleId = useId();
@@ -35,7 +36,8 @@ export const IncomeDistribution = ({
     const highlightedSlice = slices.find((slice) => slice.key === inspectedKey
         || (otherExpanded && slice.members?.some((member) => member.key === inspectedKey)));
     const highlighted = highlightedSlice?.key;
-    const hasDonut = slices.length > 1 || (Boolean(period) && slices.length === 1);
+    const compact = variant === "compact";
+    const hasDonut = !compact && (slices.length > 1 || (Boolean(period) && slices.length === 1));
     const inspectedIncome = hasDonut ? highlightedSlice?.key === inspectedKey ? highlightedSlice
         : highlightedSlice?.members?.find((member) => member.key === inspectedKey) : undefined;
     const total = slices.reduce((sum, slice) => sum + slice.amount, 0);
@@ -109,31 +111,49 @@ export const IncomeDistribution = ({
                                 </div>
                             ) : (
                                 <div className={hasDonut ? "visual-dashboard-income__layout" : "visual-dashboard-income__single"}>
-                                    <div className={hasDonut ? "visual-dashboard-donut visual-dashboard-income__donut" : "visual-dashboard-income__total"}>
-                                        {hasDonut ? <div className="visual-dashboard-donut__chart" aria-hidden="true" data-qa="visual-income-chart">
-                                            <ResponsiveContainer width="100%" height="100%">
-                                                <PieChart>
-                                                    <Pie data={slices} dataKey="amount" nameKey="label" innerRadius="86%" outerRadius="98%"
-                                                        startAngle={90} endAngle={90 - 360 * chartShare} isAnimationActive={false}
-                                                        paddingAngle={0} stroke="none"
-                                                        onClick={(_, index) => select(slices[index])}
-                                                        onMouseEnter={(_, index) => setHoveredCategory(slices[index].key)}
-                                                        onMouseLeave={() => setHoveredCategory(null)}>
-                                                        {slices.map((slice, index) => <Cell key={slice.key} fill={INCOME_COLORS[index]}
-                                                            fillOpacity={highlighted && highlighted !== slice.key ? 0.3 : 1}
-                                                            style={{ cursor: "pointer", transition: "fill-opacity 160ms ease" }} />)}
-                                                    </Pie>
-                                                </PieChart>
-                                            </ResponsiveContainer>
-                                        </div> : null}
-                                        <div className={hasDonut ? "visual-dashboard-donut__center visual-dashboard-income-center" : undefined} data-qa="visual-income-center">
-                                            <span className={hasDonut ? "visual-dashboard-income-center__label" : undefined}>{inspectedIncome?.label ?? totalLabel}</span>
-                                            <Num dataQa="visual-income-total" currency={baseCurrency} currencySize="sm" fractionDigits={period ? "currency" : highlightedSlice ? 2 : dashboardFractionDigits(total)} kind="neutral" locale={locale} value={inspectedIncome?.amount ?? total} />
-                                            {hasDonut ? <span className="visual-dashboard-income-center__share" data-qa="visual-income-share" aria-hidden={!inspectedIncome}>
-                                                {inspectedIncome ? t("dashboard.visual.incomeShare", { percentage: percentage(inspectedIncome.amount) }) : "\u00a0"}
-                                            </span> : null}
+                                    {compact && Number.isFinite(periodTotal) && periodTotal > 0 && (
+                                        <div className="visual-dashboard-income__stack" data-qa="visual-income-stack" aria-hidden="true">
+                                            {slices.map((slice, index) => (
+                                                <button key={slice.key} type="button" tabIndex={-1}
+                                                    onMouseDown={(event) => event.preventDefault()}
+                                                    onMouseEnter={() => setHoveredCategory(slice.key)}
+                                                    onMouseLeave={() => setHoveredCategory(null)}
+                                                    onClick={() => select(slice)}
+                                                    style={{
+                                                        width: (slice.amount / periodTotal) * 100 + "%",
+                                                        background: INCOME_COLORS[index],
+                                                        opacity: highlighted && highlighted !== slice.key ? 0.3 : 1,
+                                                    }} />
+                                            ))}
                                         </div>
-                                    </div>
+                                    )}
+                                    {(!compact || parentName) && (
+                                        <div className={hasDonut ? "visual-dashboard-donut visual-dashboard-income__donut" : "visual-dashboard-income__total"}>
+                                            {hasDonut ? <div className="visual-dashboard-donut__chart" aria-hidden="true" data-qa="visual-income-chart">
+                                                <ResponsiveContainer width="100%" height="100%">
+                                                    <PieChart>
+                                                        <Pie data={slices} dataKey="amount" nameKey="label" innerRadius="86%" outerRadius="98%"
+                                                            startAngle={90} endAngle={90 - 360 * chartShare} isAnimationActive={false}
+                                                            paddingAngle={0} stroke="none"
+                                                            onClick={(_, index) => select(slices[index])}
+                                                            onMouseEnter={(_, index) => setHoveredCategory(slices[index].key)}
+                                                            onMouseLeave={() => setHoveredCategory(null)}>
+                                                            {slices.map((slice, index) => <Cell key={slice.key} fill={INCOME_COLORS[index]}
+                                                                fillOpacity={highlighted && highlighted !== slice.key ? 0.3 : 1}
+                                                                style={{ cursor: "pointer", transition: "fill-opacity 160ms ease" }} />)}
+                                                        </Pie>
+                                                    </PieChart>
+                                                </ResponsiveContainer>
+                                            </div> : null}
+                                            <div className={hasDonut ? "visual-dashboard-donut__center visual-dashboard-income-center" : undefined} data-qa="visual-income-center">
+                                                <span className={hasDonut ? "visual-dashboard-income-center__label" : undefined}>{inspectedIncome?.label ?? totalLabel}</span>
+                                                <Num dataQa="visual-income-total" currency={baseCurrency} currencySize="sm" fractionDigits={period ? "currency" : highlightedSlice ? 2 : dashboardFractionDigits(total)} kind="neutral" locale={locale} value={inspectedIncome?.amount ?? total} />
+                                                {hasDonut ? <span className="visual-dashboard-income-center__share" data-qa="visual-income-share" aria-hidden={!inspectedIncome}>
+                                                    {inspectedIncome ? t("dashboard.visual.incomeShare", { percentage: percentage(inspectedIncome.amount) }) : "\u00a0"}
+                                                </span> : null}
+                                            </div>
+                                        </div>
+                                    )}
                                     <ol aria-label={t("dashboard.categories.incomeSummary")} className="visual-dashboard-legend visual-dashboard-income__legend" ref={legend}>
                                         {slices.map((slice, index) => (
                                             <li key={slice.key}>

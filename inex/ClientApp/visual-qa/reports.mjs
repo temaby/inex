@@ -36,7 +36,7 @@ const overviewRoute = "/reports/overview";
 const isOverview = (state) => state.name.startsWith("overview-");
 
 const states = [
-  ...[1440, 1024, 390, 360].map((width) => ({
+  ...[1920, 1440, 1280, 1024, 768, 390, 360].map((width) => ({
     name: `overview-${width}`,
     screenshot: `overview-${width}.png`,
     viewport: { width, height: defaultViewportHeight },
@@ -53,6 +53,13 @@ const states = [
     language: width === 360 ? "ru" : "en",
     routePath: overviewRoute,
     interaction: "compare-overview-periods",
+  })),
+  ...[1280, 360].map((width) => ({
+    name: `overview-dense-${width}`,
+    screenshot: `overview-dense-${width}.png`,
+    viewport: { width, height: defaultViewportHeight },
+    scenario: "overview-dense",
+    routePath: overviewRoute,
   })),
   {
     name: "overview-comparison-elapsed-390",
@@ -308,7 +315,8 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
         return jsonResponse({ data: scenario === "overview-missing-rates" ? [] : fixture.reportsVisualFixtureRates });
       }
       if (url.pathname === "/api/categories" && method === "GET") {
-        const categories = fixture.reportsVisualFixtureCategories;
+        const categories = scenario === "overview-dense"
+          ? fixture.reportsVisualFixtureDenseOverviewCategories : fixture.reportsVisualFixtureCategories;
         const isScopedOverview = scenario === "linked" && scenarioRef.overview && url.searchParams.get("linkedUserId") === "2";
         return jsonResponse({ data: isScopedOverview
           ? categories.map((category) => ({
@@ -319,7 +327,8 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
       if (url.pathname === "/api/transactions" && method === "GET") {
         const startDate = url.searchParams.get("startDate");
         const endDate = url.searchParams.get("endDate");
-        const transactions = url.searchParams.get("linkedUserId") === "2"
+        const transactions = scenario === "overview-dense" ? fixture.reportsVisualFixtureDenseOverviewTransactions
+          : url.searchParams.get("linkedUserId") === "2"
           ? fixture.reportsVisualFixtureLinkedOverviewTransactions : fixture.reportsVisualFixtureOverviewTransactions;
         if (startDate === "2026-04-15T00:00:00") await wait(500);
         const data = transactions.filter(({ created }) => created >= startDate && created <= endDate);
@@ -655,6 +664,8 @@ async function collectMetrics(client, state, apiRequestCount) {
     const legend = [...document.querySelectorAll('.overview-distributions .visual-dashboard-legend > li > button')];
     const centerLabels = [...document.querySelectorAll('.overview-distributions .visual-dashboard-donut__center > span:first-child')];
     const series = [...document.querySelectorAll('.overview-comparison [data-qa="visual-flow-bar"]')];
+    const stack = [...document.querySelectorAll('[data-qa="visual-income-stack"] > button')];
+    const incomeSwatches = [...document.querySelectorAll('.overview-distributions .visual-dashboard-income .visual-dashboard-swatch')];
     return {
       hasOverviewTitle: /Financial Overview|Финансовый обзор/.test(document.querySelector("h1")?.textContent ?? ""),
       controlsFit: controls.length === 3 && controls.every(withinViewport),
@@ -676,10 +687,19 @@ async function collectMetrics(client, state, apiRequestCount) {
         top: card.getBoundingClientRect().top,
         left: card.getBoundingClientRect().left,
         right: card.getBoundingClientRect().right,
+        width: card.getBoundingClientRect().width,
+        height: card.getBoundingClientRect().height,
       })),
-      donuts: cards.filter((card) => !!card.querySelector('.recharts-sector')).length,
+      expenseDonut: !!cards[0]?.querySelector('.recharts-sector'),
+      incomeDonut: !!cards[1]?.querySelector('.recharts-sector'),
+      incomeStackCount: stack.length,
+      incomeStackMatchesLegend: stack.length === incomeSwatches.length
+        && stack.every((segment, index) => segment.style.background === incomeSwatches[index].style.background)
+        && (!stack.length || Math.abs(stack.reduce((sum, segment) => sum + parseFloat(segment.style.width), 0) - 100) < 0.01),
       bars: series.map((bar) => ({ width: parseFloat(bar.style.width), color: getComputedStyle(bar).backgroundColor })),
-      legendsFit: legend.every((row) => row.scrollWidth <= row.clientWidth + 1),
+      comparisonWidth: document.querySelector('.overview-comparison')?.getBoundingClientRect().width,
+      comparisonLabels: [...document.querySelectorAll('.overview-comparison__row > span:first-child')].map((label) => label.textContent),
+      legendsFit: legend.every((row) => [row, ...row.children].every((item) => item.scrollWidth <= item.clientWidth + 1)),
       donutLabelsFit: centerLabels.every((label) => label.scrollHeight <= label.clientHeight + 1),
       amountCount: legend.filter((row) => row.querySelector('.visual-dashboard-legend__amount')?.textContent).length,
       shareCount: legend.filter((row) => row.querySelector('.visual-dashboard-legend__percentage')?.textContent.includes('%')).length,
@@ -918,12 +938,14 @@ function collectOverviewFailures(state) {
   const isMissing = state.scenario === "overview-missing-rates";
   const isEmpty = state.name === "overview-empty-390";
   const isRussian = state.scenario === "russian";
+  const isDense = state.scenario === "overview-dense";
   const isComparison = state.interaction === "compare-overview-periods";
   const isElapsed = state.name === "overview-comparison-elapsed-390";
   const [start, end] = isCustom ? ["2026-04-15", "2026-04-20"]
     : isPrevious ? ["2026-03-01", "2026-03-31"]
       : isEmpty ? ["2026-03-01", "2026-03-02"] : ["2026-04-01", isElapsed ? "2026-04-20" : "2026-04-30"];
-  const expectedTotals = isCustom ? ["20.00 USD", "2,011.50 USD", "-1,991.50 USD"]
+  const expectedTotals = isDense ? ["10,000.00 USD", "123,457,150.00 USD", "-123,447,150.00 USD"]
+    : isCustom ? ["20.00 USD", "2,011.50 USD", "-1,991.50 USD"]
     : isPrevious ? ["301.25 USD", "0.00 USD", "+301.25 USD"]
       : isLinked ? ["650.00 PLN", "150.75 PLN", "+499.25 PLN"]
         : isElapsed ? ["2,470.25 USD", "2,011.50 USD", "+458.75 USD"]
@@ -938,12 +960,20 @@ function collectOverviewFailures(state) {
   check(state.summaryBarCount === 1 && state.summaryMetricCount === 3 && !state.overflowingSummaryMetrics, "expected one unified summary with three unobstructed metrics");
   check(overview?.summary.join() === expectedTotals.join(), "wrong period amounts (" + overview?.summary.join(" | ") + ")");
   const [expenseCard, incomeCard] = overview?.cards ?? [];
-  check(expenseCard && incomeCard && (state.viewport.width > 768
+  const sideBySide = state.viewport.width >= 1280;
+  check(expenseCard && incomeCard && (sideBySide
     ? Math.abs(expenseCard.top - incomeCard.top) < 1 && expenseCard.right < incomeCard.left
+      && Math.abs(expenseCard.width / incomeCard.width - 2) < 0.02
     : Math.abs(expenseCard.left - incomeCard.left) < 1 && expenseCard.top < incomeCard.top), "category cards use the wrong responsive layout");
+  if (sideBySide && !isPrevious && !isMissing) {
+    check(incomeCard?.height < expenseCard?.height, "income card stretches to match the expense card");
+  }
   check(overview?.legendsFit && overview?.amountCount === overview?.shareCount, "category legend amounts and percentage shares do not fit or are missing");
   check(overview?.donutLabelsFit, "a donut center label is clipped");
-  check(overview?.donuts === (isEmpty ? 0 : isPrevious || isMissing ? 1 : 2), "wrong number of category donuts");
+  check(overview?.expenseDonut === !(isEmpty || isPrevious || isMissing) && !overview?.incomeDonut, "wrong category donut visualization");
+  check(overview?.incomeStackMatchesLegend && (isEmpty ? !overview.incomeStackCount : overview.incomeStackCount > 0),
+    "income stack is absent or does not match the legend");
+  if (isDense) check(overview?.amountCount === 14 && overview.incomeStackCount === 5, "dense chart rows are missing");
   check(overview?.expenseEmpty === (isEmpty || isPrevious) && overview?.incomeEmpty === isEmpty, "incorrect empty state");
   if (isMissing) check(overview.rateWarning?.includes("PLN"), "missing exchange rate warning");
   if (isEmpty || isMissing) check(!overview?.bars.length, "comparison bars shown without complete activity");
@@ -951,6 +981,8 @@ function collectOverviewFailures(state) {
     const [income, expense] = overview?.bars ?? [];
     check(overview?.bars.length === 2 && Math.abs(Math.max(income.width, expense.width) - 100) < 0.01
       && income.color !== expense.color, "comparison bars do not use a shared scale and distinct colors");
+    check(overview?.comparisonWidth <= 448 && overview.comparisonLabels.join() === (isRussian ? "Доходы,Расходы" : "Income,Expenses"),
+      "comparison bars are too wide or missing labels");
   }
   const transactions = state.requestLog.filter((request) => request.startsWith("GET /transactions?"));
   const queryAt = (index) => new URL(transactions.at(index)?.replace("GET ", "") ?? "/", "https://fixture.test").searchParams;

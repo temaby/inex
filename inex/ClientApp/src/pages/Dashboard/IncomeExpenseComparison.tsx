@@ -9,8 +9,11 @@ interface IncomeExpenseComparisonProps {
 }
 
 export const IncomeExpenseComparison = ({ income, expense, renderRow }: IncomeExpenseComparisonProps) => {
-    const maximum = Math.max(income, expense, 0);
-    const flows = { income, expense };
+    const flows = {
+        income: Number.isFinite(income) ? Math.max(income, 0) : 0,
+        expense: Number.isFinite(expense) ? Math.max(expense, 0) : 0,
+    };
+    const maximum = Math.max(flows.income, flows.expense);
 
     return (
         <>

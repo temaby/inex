@@ -198,9 +198,14 @@ function OverviewResults({ data, range, comparing }: {
                         detail: comparisonDetail("result"),
                     },
                 ]} />
-                {!missing.length && (summary.income > 0 || summary.expense > 0) && (
-                    <div className="overview-comparison">
-                        <IncomeExpenseComparison income={summary.income} expense={summary.expense} />
+                {!missing.length && (totals.income > 0 || totals.expense > 0) && (
+                    <div className="overview-comparison" aria-hidden="true">
+                        <IncomeExpenseComparison income={totals.income} expense={totals.expense} renderRow={(flow, bar) => (
+                            <div className="overview-comparison__row">
+                                <span>{reportLabel(flow === "income" ? "income" : "expenses")}</span>
+                                {bar}
+                            </div>
+                        )} />
                     </div>
                 )}
             </section>
@@ -209,7 +214,7 @@ function OverviewResults({ data, range, comparing }: {
                     setMode(next);
                     setParents({});
                 }} />
-                <IncomeDistribution {...distributionProps("income")} canDrill={(slice) => (
+                <IncomeDistribution {...distributionProps("income")} variant="compact" canDrill={(slice) => (
                     mode === "parent" && parents.income == null && categories.some((category) => category.parentId === slice.id)
                 )} />
             </div>
