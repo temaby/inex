@@ -7,12 +7,13 @@ interface SummaryMetric {
     highlight?: boolean;
     tone?: string;
     amountWidth?: number;
+    detail?: ReactNode;
 }
 
 export default function ReportSummaryMetrics({ metrics }: { metrics: SummaryMetric[] }) {
     return (
         <dl className="report-summary__metrics" style={{ "--metric-count": metrics.length } as CSSProperties}>
-            {metrics.map(({ key, label, value, highlight, tone, amountWidth }) => (
+            {metrics.map(({ key, label, value, highlight, tone, amountWidth, detail }) => (
                 <div key={key ?? label} className={highlight ? "report-summary__highlight" : undefined}>
                     <dt>{label}</dt>
                     <dd
@@ -21,6 +22,7 @@ export default function ReportSummaryMetrics({ metrics }: { metrics: SummaryMetr
                     >
                         {value}
                     </dd>
+                    {detail != null && <dd className="report-summary__detail">{detail}</dd>}
                 </div>
             ))}
         </dl>

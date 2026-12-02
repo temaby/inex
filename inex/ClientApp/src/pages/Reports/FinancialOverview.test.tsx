@@ -44,7 +44,9 @@ const categories = [
     { id: 10, name: "Living" },
     { id: 11, name: "Groceries", parentId: 10 },
     { id: 12, name: "Transport" },
+    { id: 13, name: "Travel" },
     { id: 20, name: "Salary" },
+    { id: 21, name: "Bonus" },
     { id: 30, name: "Internal transfers", isSystem: true, systemCode: "internal-transfer" },
     { id: 31, name: "Corrections", isSystem: true, systemCode: "correction" },
     { id: 32, name: "Transfers", isSystem: true, systemCode: "transfer" },
@@ -139,6 +141,9 @@ const requestedTransactions = () => apiClientMock.mock.calls
     .map(([{ url }]) => new URL(url, "https://inex.example.test"))
     .filter(({ pathname }) => pathname === "/transactions")
     .map(({ searchParams }) => searchParams);
+const compareLabel = "reports.overview.compare";
+const summaryRegion = () => within(screen.getByRole("region", { name: "reports.overview.summary" }));
+const spendingChanges = () => within(screen.getByRole("region", { name: "reports.overview.expenseCategoryChanges" }));
 
 describe("Financial Overview report", () => {
     let getTransactions: (params: URLSearchParams) => unknown;
@@ -318,5 +323,175 @@ describe("Financial Overview report", () => {
         expect(await screen.findByText("Stipend")).toBeVisible();
         expect(screen.getByLabelText("primitives.kindLabel.income: +32.00 USD")).toBeVisible();
         expect(requestedTransactions()).toHaveLength(2);
+    });
+
+    it("loads the previous range on demand and shows summary and category changes without changing the charts", async () => {
+        const user = userEvent.setup();
+        getTransactions = (params) => params.get("startDate") === "2024-12-29T00:00:00"
+            ? transactionsResponse([transaction(20, 230), transaction(11, -60), transaction(13, -40), transaction(21, 5)])
+            : transactionsResponse();
+        renderReports("/reports/overview?start=2024-12-31&end=2025-01-01");
+        const compare = screen.getByRole("checkbox", { name: compareLabel });
+        expect(compare).not.toBeChecked();
+        expect(await screen.findByText("Salary")).toBeVisible();
+        expect(requestedTransactions()).toHaveLength(1);
+
+        await user.click(compare);
+        expect(screen.getByText(/reports\.overview\.primaryRange Dec 31, 2024 – Jan 1, 2025/)).toBeVisible();
+        expect(screen.getByText(/reports\.overview\.referenceRange Dec 29, 2024 – Dec 30, 2024/)).toBeVisible();
+        expect(await summaryRegion().findByLabelText("reports.overview.decreasedBy: 24.75 USD")).toBeVisible();
+        const expenseChange = summaryRegion().getByLabelText("reports.overview.decreasedBy: 50.00 USD");
+        expect(expenseChange.closest("[data-tone]")).toHaveAttribute("data-tone", "income");
+        expect(summaryRegion().getByLabelText("reports.overview.increasedBy: 25.25 USD")).toBeVisible();
+        expect(requestedTransactions()[1].get("endDate")).toBe("2024-12-30T23:59:59");
+        expect(requestedTransactions()[1].get("mode")).toBe("active");
+        expect(spendingChanges().getByText("Travel")).toHaveTextContent("reports.overview.noCurrentCategorySpending");
+        const incomeChanges = within(screen.getByRole("region", { name: "reports.overview.incomeCategoryChanges" }));
+        expect(incomeChanges.getByText("Bonus")).toHaveTextContent("reports.overview.noCurrentCategoryIncome");
+        const expenses = within(screen.getByRole("region", { name: "dashboard.visual.expensesTitle" }));
+        await user.click(expenses.getByRole("button", { name: /Living 60% \$30\.00/ }));
+        expect(expenses.getByRole("button", { name: /Groceries 60% \$30\.00/ })).toBeVisible();
+        expect(spendingChanges().queryByText("Travel")).not.toBeInTheDocument();
+        expect(spendingChanges().getByLabelText("reports.overview.decreasedBy: 30.00 USD")).toBeVisible();
+        await user.click(expenses.getByText("dashboard.visual.subcategories"));
+        expect(spendingChanges().getByText("Living / Groceries")).toBeVisible();
+        expect(requestedTransactions()).toHaveLength(2);
+
+        await user.click(compare);
+        expect(screen.queryByText(/reports\.overview\.referenceRange/)).not.toBeInTheDocument();
+        expect(screen.queryByRole("region", { name: "reports.overview.expenseCategoryChanges" })).not.toBeInTheDocument();
+        await user.click(compare);
+        expect(await summaryRegion().findByLabelText("reports.overview.decreasedBy: 50.00 USD")).toBeVisible();
+        expect(requestedTransactions()).toHaveLength(2);
+    });
+
+    it("distinguishes a pending or failed reference from zero and leaves the selected results visible", async () => {
+        const user = userEvent.setup();
+        let failReference: ((error: Error) => void) | undefined;
+        getTransactions = (params) => params.get("startDate") === "2024-12-30T00:00:00"
+            ? new Promise((_, reject) => { failReference = reject; }) : transactionsResponse();
+        renderReports("/reports/overview?start=2024-12-31&end=2024-12-31");
+        expect(await screen.findByText("Salary")).toBeVisible();
+        await user.click(screen.getByRole("checkbox", { name: compareLabel }));
+        await waitFor(() => expect(failReference).toBeDefined());
+        expect(summaryRegion().getAllByText("reports.overview.comparisonLoading")).toHaveLength(3);
+        expect(summaryRegion().getByLabelText("primitives.kindLabel.income: +160.25 USD")).toBeVisible();
+        await act(async () => failReference?.(new Error("Reference request failed")));
+        expect(await screen.findByText("reports.overview.comparisonError")).toBeVisible();
+        expect(summaryRegion().getAllByText("reports.overview.comparisonUnavailable")).toHaveLength(3);
+        expect(screen.getByText("Salary")).toBeVisible();
+
+        getTransactions = () => transactionsResponse([]);
+        await user.click(screen.getByRole("button", { name: "reports.retry" }));
+        expect(await summaryRegion().findByLabelText("reports.overview.increasedBy: 160.25 USD")).toBeVisible();
+        expect(summaryRegion().getByLabelText("reports.overview.increasedBy: 50.00 USD").closest("[data-tone]"))
+            .toHaveAttribute("data-tone", "expense");
+    });
+
+    it("retains comparison while switching workspace and limits missing-rate effects to the affected flow", async () => {
+        const user = userEvent.setup();
+        let finishPersonal: ((response: ReturnType<typeof transactionsResponse>) => void) | undefined;
+        getTransactions = (params) => {
+            const previous = params.get("startDate") === "2024-12-30T00:00:00";
+            if (params.get("linkedUserId") !== "2") {
+                return previous ? new Promise((resolve) => { finishPersonal = resolve; }) : transactionsResponse();
+            }
+            return previous ? transactionsResponse([
+                { ...transaction(11, -40, "EUR"), created: "2024-12-30T18:00:00" },
+                transaction(20, 70, "PLN"), transaction(12, -7, "PLN"),
+            ]) : transactionsResponse([transaction(11, -10, "PLN"), transaction(20, 100, "PLN"), transaction(12, -4, "PLN")]);
+        };
+        renderReports("/reports/overview?start=2024-12-31&end=2024-12-31");
+        expect(await screen.findByText("Salary")).toBeVisible();
+        const compare = screen.getByRole("checkbox", { name: compareLabel });
+        await user.click(compare);
+        await waitFor(() => expect(finishPersonal).toBeDefined());
+        await user.click(screen.getByRole("combobox", { name: "linkedAccount.selectorLabel" }));
+        await user.click(screen.getByText("linkedAccount.linkedOption linked PLN"));
+        expect(compare).toBeChecked();
+
+        expect(await summaryRegion().findByLabelText("reports.overview.increasedBy: 30.00 PLN")).toBeVisible();
+        expect(summaryRegion().getAllByText("reports.overview.comparisonUnavailable")).toHaveLength(2);
+        expect(summaryRegion().getByLabelText("primitives.kindLabel.income: +86.00 PLN")).toBeVisible();
+        expect(spendingChanges().getByText("reports.overview.comparisonUnavailable")).toBeVisible();
+        expect(spendingChanges().getByLabelText("reports.overview.decreasedBy: 3.00 PLN")).toBeVisible();
+        expect(requestedTransactions().filter((params) => params.get("linkedUserId") === "2")).toHaveLength(2);
+        expect(apiClientMock.get).toHaveBeenCalledExactlyOnceWith("/exchange/rates/cached", {
+            params: { startDate: "2024-12-30", endDate: "2024-12-30", linkedUserId: 2 },
+        });
+        await act(async () => finishPersonal?.(transactionsResponse()));
+        expect(summaryRegion().queryByText(/USD/)).not.toBeInTheDocument();
+
+        cachedRates = [{ id: 1, date: "2024-12-30", currencyFrom: "PLN", currencyTo: "EUR", rate: 2, isTemporary: false }];
+        await user.click(screen.getByRole("button", { name: "reports.retry" }));
+        expect(await summaryRegion().findByLabelText("reports.overview.decreasedBy: 13.00 PLN")).toBeVisible();
+        expect(summaryRegion().getByLabelText("reports.overview.increasedBy: 43.00 PLN")).toBeVisible();
+        await user.click(compare);
+        await user.click(compare);
+        expect(await summaryRegion().findByLabelText("reports.overview.decreasedBy: 13.00 PLN")).toBeVisible();
+        expect(requestedTransactions()).toHaveLength(4);
+        expect(apiClientMock.get).toHaveBeenCalledTimes(2);
+    });
+
+    it("shows neutral comparisons when neither period had any activity", async () => {
+        const user = userEvent.setup();
+        getTransactions = () => transactionsResponse([]);
+        renderReports("/reports/overview?start=2024-12-31&end=2024-12-31");
+        await screen.findByText("reports.overview.emptyIncome");
+        await user.click(screen.getByRole("checkbox", { name: compareLabel }));
+        expect(await summaryRegion().findAllByText("reports.overview.comparisonUnchanged")).toHaveLength(3);
+        expect(spendingChanges().getByText("reports.overview.comparisonUnchanged")).toBeVisible();
+    });
+
+    it("keeps comparison enabled when changing periods and ignores the earlier reference response", async () => {
+        const user = userEvent.setup();
+        const selected = dayjs().subtract(1, "month");
+        const prior = selected.subtract(1, "month");
+        const rangeStart = (month: dayjs.Dayjs) => month.startOf("month").format("YYYY-MM-DDT00:00:00");
+        let finishObsoleteReference: ((response: ReturnType<typeof transactionsResponse>) => void) | undefined;
+        getTransactions = (params) => {
+            const start = params.get("startDate");
+            if (start === "2000-12-30T00:00:00") return new Promise((resolve) => { finishObsoleteReference = resolve; });
+            if (start === rangeStart(selected)) return transactionsResponse([transaction(20, 200)]);
+            if (start === rangeStart(prior)) return transactionsResponse([transaction(20, 160)]);
+            return transactionsResponse();
+        };
+        renderReports("/reports/overview?start=2000-12-31&end=2000-12-31");
+        await screen.findByText("Salary");
+        const compare = screen.getByRole("checkbox", { name: compareLabel });
+        await user.click(compare);
+        await waitFor(() => expect(finishObsoleteReference).toBeDefined());
+
+        await user.click(screen.getByRole("combobox", { name: "reports.overview.presetControl" }));
+        await user.click(screen.getByText("reports.overview.presets.previousMonth"));
+        expect(compare).toBeChecked();
+        expect(await summaryRegion().findAllByLabelText("reports.overview.increasedBy: 40.00 USD")).toHaveLength(2);
+        await act(async () => finishObsoleteReference?.(transactionsResponse([transaction(20, 9999)])));
+        expect(summaryRegion().getAllByLabelText("reports.overview.increasedBy: 40.00 USD")).toHaveLength(2);
+        const previousRequest = requestedTransactions().find((params) => params.get("startDate") === rangeStart(prior));
+        expect(previousRequest?.get("endDate")).toBe(prior.endOf("month").format("YYYY-MM-DDT23:59:59"));
+    });
+
+    it("refreshes both ranges on a report revisit after active-account activity changes", async () => {
+        const user = userEvent.setup();
+        const store = makeStore();
+        const entry = "/reports/overview?start=2024-12-31&end=2024-12-31";
+        const selectedStart = "2024-12-31T00:00:00";
+        getTransactions = (params) => transactionsResponse([
+            transaction(20, params.get("startDate") === selectedStart ? 50 : 25),
+        ]);
+        const visit = renderReports(entry, store);
+        await screen.findByText("Salary");
+        await user.click(screen.getByRole("checkbox", { name: compareLabel }));
+        expect(await summaryRegion().findAllByLabelText("reports.overview.increasedBy: 25.00 USD")).toHaveLength(2);
+        visit.unmount();
+
+        getTransactions = (params) => params.get("startDate") === selectedStart
+            ? transactionsResponse([transaction(20, 50)]) : transactionsResponse([]);
+        renderReports(entry, store);
+        await screen.findByText("Salary");
+        await user.click(screen.getByRole("checkbox", { name: compareLabel }));
+        expect(await summaryRegion().findAllByLabelText("reports.overview.increasedBy: 50.00 USD")).toHaveLength(2);
+        expect(requestedTransactions().filter((params) => params.get("startDate") === "2024-12-30T00:00:00")).toHaveLength(2);
     });
 });

@@ -24,6 +24,7 @@ export function convertCategoryActivity(
     }
 
     const rows: Array<{ id: number; value: number }> = [];
+    const missingRows: Array<{ id: number; value: number }> = [];
     const incomeMissingRates = new Set<string>();
     const expenseMissingRates = new Set<string>();
     for (const transaction of transactions) {
@@ -39,10 +40,12 @@ export function convertCategoryActivity(
         if (!converted) {
             const missing = amount > 0 ? incomeMissingRates : expenseMissingRates;
             missing.add(`${accountCurrency} (${date})`);
+            // A sign marker routes an unconverted category through the same flow and hierarchy.
+            missingRows.push({ id: categoryId, value: Math.sign(amount) });
             continue;
         }
         rows.push({ id: categoryId, value: converted.value });
     }
 
-    return { rows, incomeMissingRates: [...incomeMissingRates], expenseMissingRates: [...expenseMissingRates] };
+    return { rows, missingRows, incomeMissingRates: [...incomeMissingRates], expenseMissingRates: [...expenseMissingRates] };
 }

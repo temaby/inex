@@ -1,20 +1,29 @@
 import { useId, useRef, useState, type ElementRef } from "react";
-import { DatePicker, Select } from "antd";
+import { Checkbox, DatePicker, Select } from "antd";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import {
-    isOverviewDate, overviewDateFormat, overviewPresets, type OverviewPeriod, type OverviewPreset,
+    isOverviewDate, overviewDateFormat, overviewPresets, type OverviewComparisonPeriod,
+    type OverviewPeriod, type OverviewPreset, type OverviewRange,
 } from "./financial-overview-period";
 import "./financial-overview.css";
 
 const selectablePresets = [...overviewPresets, "custom"] as const;
 
-export default function FinancialOverviewPeriodControls({ period: { preset, range } }: { period: OverviewPeriod }) {
-    const { t } = useTranslation();
+export default function FinancialOverviewPeriodControls({ period: { preset, range }, comparison, onCompareChange }: {
+    period: OverviewPeriod;
+    comparison?: OverviewComparisonPeriod;
+    onCompareChange: (enabled: boolean) => void;
+}) {
+    const { t, i18n } = useTranslation();
     const [, setParams] = useSearchParams();
     const [calendarOpen, setCalendarOpen] = useState(false);
     const picker = useRef<ElementRef<typeof DatePicker.RangePicker>>(null);
     const id = useId();
+    const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" });
+    const formatRange = ([start, end]: OverviewRange) => start.isSame(end, "day")
+        ? dateFormat.format(start.toDate())
+        : `${dateFormat.format(start.toDate())} – ${dateFormat.format(end.toDate())}`;
 
     return (
         <div className="overview-period" role="group" aria-label={t("reports.periodControl")}>
@@ -48,7 +57,7 @@ export default function FinancialOverviewPeriodControls({ period: { preset, rang
                 open={calendarOpen}
                 placeholder={[t("reports.overview.startDate"), t("reports.overview.endDate")]}
                 ref={picker}
-                value={range}
+                value={comparison?.primary ?? range}
                 onOpenChange={setCalendarOpen}
                 onChange={(dates) => {
                     const [start, end] = dates ?? [];
@@ -56,6 +65,16 @@ export default function FinancialOverviewPeriodControls({ period: { preset, rang
                     setParams({ start: start.format(overviewDateFormat), end: end.format(overviewDateFormat) });
                 }}
             />
+            <Checkbox className="overview-period__compare" checked={Boolean(comparison)}
+                onChange={(event) => onCompareChange(event.target.checked)}>
+                {t("reports.overview.compare")}
+            </Checkbox>
+            {comparison && <div className="overview-period__dates" aria-live="polite">
+                <span>{t("reports.overview.primaryRange", { range: formatRange(comparison.primary) })}</span>
+                <span>{comparison.reference
+                    ? t("reports.overview.referenceRange", { range: formatRange(comparison.reference) })
+                    : t("reports.overview.referenceRangeUnavailable")}</span>
+            </div>}
         </div>
     );
 }

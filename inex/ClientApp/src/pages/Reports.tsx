@@ -12,7 +12,9 @@ import { useGetAccountsQuery } from "../store/accounts/accounts-api";
 import { useAppSelector } from "../store/hooks";
 import apiClient from "../utils/apiClient";
 import FinancialOverviewPeriodControls from "./Reports/FinancialOverviewPeriodControls";
-import { readOverviewPeriod, type OverviewPeriod } from "./Reports/financial-overview-period";
+import {
+    getOverviewComparisonPeriod, readOverviewPeriod, type OverviewComparisonPeriod, type OverviewPeriod,
+} from "./Reports/financial-overview-period";
 import "./Reports/reports.css";
 
 export interface ReportsHubContext {
@@ -21,6 +23,7 @@ export interface ReportsHubContext {
     historyYear: number;
     reportMonth: Dayjs;
     overviewPeriod?: OverviewPeriod;
+    overviewComparison?: OverviewComparisonPeriod;
 }
 
 interface UserAccountSummary {
@@ -41,6 +44,7 @@ const Reports = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const [hubPeriod, setHubPeriod] = useState(dayjs());
+    const [compareOverview, setCompareOverview] = useState(false);
     const [isMonthlyPdfExporting, setIsMonthlyPdfExporting] = useState(false);
     const [isMonthlyPdfConfigurationOpen, setIsMonthlyPdfConfigurationOpen] = useState(false);
     const [selectedAccountIds, setSelectedAccountIds] = useState<number[]>([]);
@@ -77,7 +81,10 @@ const Reports = () => {
     const isCategory = normalizedPath === "/reports/category";
     const { selectedYear, selectedMonth } = useAppSelector((state) => state.budgetReport);
     const searchParams = new URLSearchParams(location.search);
-    const overviewPeriod = isOverview ? readOverviewPeriod(searchParams) : undefined;
+    const now = dayjs();
+    const overviewPeriod = isOverview ? readOverviewPeriod(searchParams, now) : undefined;
+    const overviewComparison = overviewPeriod && compareOverview
+        ? getOverviewComparisonPeriod(overviewPeriod, now) : undefined;
     const interval = searchParams.get("interval");
     const reportMonth = useMemo(() => {
         const requestedMonth = interval ? dayjs(interval, dateFormat) : null;
@@ -94,6 +101,10 @@ const Reports = () => {
         () => hubPeriod.toDate().toLocaleDateString(i18n.language, { month: "long", year: "numeric" }),
         [hubPeriod, i18n.language],
     );
+
+    useEffect(() => {
+        if (!isOverview) setCompareOverview(false);
+    }, [isOverview]);
 
     useEffect(() => {
         selectedLinkedUserIdRef.current = selectedLinkedUserId;
@@ -206,7 +217,8 @@ const Reports = () => {
         </div>
     ) : (
         <div className={isHistory ? "reports-drill-actions cash-flow-actions" : "reports-drill-actions"}>
-            {overviewPeriod ? <FinancialOverviewPeriodControls period={overviewPeriod} /> : <DatePicker
+            {overviewPeriod ? <FinancialOverviewPeriodControls period={overviewPeriod} comparison={overviewComparison}
+                onCompareChange={setCompareOverview} /> : <DatePicker
                 picker={isHistory ? "year" : "month"}
                 value={isHistory ? dayjs().year(historyYear) : reportMonth.isValid() ? reportMonth : null}
                 format={isHistory ? "YYYY" : dateFormat}
@@ -243,7 +255,9 @@ const Reports = () => {
                             type="info"
                         />
                     ) : null}
-                    <Outlet context={{ period: hubPeriod, periodLabel, historyYear, reportMonth, overviewPeriod } satisfies ReportsHubContext} />
+                    <Outlet context={{
+                        period: hubPeriod, periodLabel, historyYear, reportMonth, overviewPeriod, overviewComparison,
+                    } satisfies ReportsHubContext} />
                 </div>
             </BasicPage>
             <Modal

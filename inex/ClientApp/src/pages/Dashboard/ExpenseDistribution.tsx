@@ -219,6 +219,7 @@ export const ExpenseDistribution = ({
                     </div>
                 )}
             </Spin>
+            {period?.footer}
         </section>
     );
 };

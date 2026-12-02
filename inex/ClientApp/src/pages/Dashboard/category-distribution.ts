@@ -14,5 +14,5 @@ export interface CategoryDistributionProps {
     unavailable: (currencies: string[]) => ReactNode;
     onReturnToParents: () => void;
     onSelectCategory: (slice: DashboardCategorySlice) => void;
-    period?: { total: number; totalLabel: string; emptyLabel?: string };
+    period?: { total: number; totalLabel: string; emptyLabel?: string; footer?: ReactNode };
 }

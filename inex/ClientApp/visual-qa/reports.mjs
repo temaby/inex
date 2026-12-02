@@ -45,6 +45,24 @@ const states = [
     routePath: width === 1440 ? "/reports" : overviewRoute,
     interaction: width === 1440 ? "open-overview" : undefined,
   })),
+  ...[1440, 1024, 390, 360].map((width) => ({
+    name: `overview-comparison-${width}`,
+    screenshot: `overview-comparison-${width}.png`,
+    viewport: { width, height: defaultViewportHeight },
+    scenario: width === 360 ? "russian" : "populated",
+    language: width === 360 ? "ru" : "en",
+    routePath: overviewRoute,
+    interaction: "compare-overview-periods",
+  })),
+  {
+    name: "overview-comparison-elapsed-390",
+    screenshot: "overview-comparison-elapsed-390.png",
+    viewport: { width: 390, height: defaultViewportHeight },
+    scenario: "populated",
+    routePath: overviewRoute,
+    fixedNow: "2026-04-20T12:00:00.000Z",
+    interaction: "compare-overview-periods",
+  },
   ...[390, 360].map((width) => ({
     name: `overview-calendar-${width}`,
     screenshot: `overview-calendar-${width}.png`,
@@ -379,6 +397,11 @@ function selectedMonthIndex(state) {
 }
 
 async function applyInteraction(client, state) {
+  if (state.interaction === "compare-overview-periods") {
+    await evaluate(client, "document.querySelector('.overview-period__compare input').click()");
+    await waitFor(client, "document.querySelectorAll('.financial-overview .report-summary__detail [data-tone]').length === 3");
+    return;
+  }
   if (state.interaction === "open-overview") {
     await evaluate(client, "[...document.querySelectorAll('.reports-hub-card')].find((card) => card.querySelector('h3').textContent === 'Financial Overview').click()");
     await waitFor(client, "location.pathname === '/reports/overview'");
@@ -626,7 +649,7 @@ async function collectMetrics(client, state, apiRequestCount) {
       const rect = element.getBoundingClientRect();
       return rect.left >= -1 && rect.right <= innerWidth + 1 && rect.top >= -1 && rect.bottom <= innerHeight + 1;
     };
-    const controls = [...document.querySelectorAll('.overview-period__preset, .overview-period__range')];
+    const controls = [...document.querySelectorAll('.overview-period__preset, .overview-period__range, .overview-period__compare')];
     const popup = document.querySelector('.overview-period-popup:not(.ant-picker-dropdown-hidden) .ant-picker-panel-container');
     const cards = [...document.querySelectorAll('.overview-distributions > section')];
     const legend = [...document.querySelectorAll('.overview-distributions .visual-dashboard-legend > li > button')];
@@ -634,11 +657,21 @@ async function collectMetrics(client, state, apiRequestCount) {
     const series = [...document.querySelectorAll('.overview-comparison [data-qa="visual-flow-bar"]')];
     return {
       hasOverviewTitle: /Financial Overview|Финансовый обзор/.test(document.querySelector("h1")?.textContent ?? ""),
-      controlsFit: controls.length === 2 && controls.every(withinViewport),
+      controlsFit: controls.length === 3 && controls.every(withinViewport),
       popupFit: popup ? withinViewport(popup) : null,
       query: location.search,
       dates: [...document.querySelectorAll('.overview-period__range input')].map((input) => input.value),
-      summary: [...document.querySelectorAll('.financial-overview .report-summary dd')].map((value) => value.textContent.replace(/\\s+/g, ' ').trim()),
+      summary: [...document.querySelectorAll('.financial-overview .report-summary dd:not(.report-summary__detail)')].map((value) => value.textContent.replace(/\\s+/g, ' ').trim()),
+      comparisonDates: [...document.querySelectorAll('.overview-period__dates span')].map((value) => value.textContent),
+      comparisonDeltas: [...document.querySelectorAll('.financial-overview .report-summary__detail')].map((value) => ({
+        text: value.textContent.replace(/\\s+/g, ' ').trim(),
+        tone: value.querySelector('[data-tone]')?.dataset.tone,
+        fits: value.scrollWidth <= value.clientWidth + 1,
+      })),
+      categoryChanges: [...document.querySelectorAll('.overview-category-changes')].map((section) => ({
+        count: section.querySelectorAll('li').length,
+        fits: [...section.querySelectorAll('li')].every((row) => row.scrollWidth <= row.clientWidth + 1),
+      })),
       cards: cards.map((card) => ({
         top: card.getBoundingClientRect().top,
         left: card.getBoundingClientRect().left,
@@ -885,13 +918,16 @@ function collectOverviewFailures(state) {
   const isMissing = state.scenario === "overview-missing-rates";
   const isEmpty = state.name === "overview-empty-390";
   const isRussian = state.scenario === "russian";
+  const isComparison = state.interaction === "compare-overview-periods";
+  const isElapsed = state.name === "overview-comparison-elapsed-390";
   const [start, end] = isCustom ? ["2026-04-15", "2026-04-20"]
     : isPrevious ? ["2026-03-01", "2026-03-31"]
-      : isEmpty ? ["2026-03-01", "2026-03-02"] : ["2026-04-01", "2026-04-30"];
+      : isEmpty ? ["2026-03-01", "2026-03-02"] : ["2026-04-01", isElapsed ? "2026-04-20" : "2026-04-30"];
   const expectedTotals = isCustom ? ["20.00 USD", "2,011.50 USD", "-1,991.50 USD"]
     : isPrevious ? ["301.25 USD", "0.00 USD", "+301.25 USD"]
       : isLinked ? ["650.00 PLN", "150.75 PLN", "+499.25 PLN"]
-        : isEmpty ? ["0.00 USD", "0.00 USD", "0.00 USD"]
+        : isElapsed ? ["2,470.25 USD", "2,011.50 USD", "+458.75 USD"]
+          : isEmpty ? ["0.00 USD", "0.00 USD", "0.00 USD"]
           : isMissing ? ["3,220.25 USD", "Unavailable", "Unavailable"]
             : isRussian ? ["3 220,25 USD", "2 031,50 USD", "+1 188,75 USD"]
               : ["3,220.25 USD", "2,031.50 USD", "+1,188.75 USD"];
@@ -917,11 +953,31 @@ function collectOverviewFailures(state) {
       && income.color !== expense.color, "comparison bars do not use a shared scale and distinct colors");
   }
   const transactions = state.requestLog.filter((request) => request.startsWith("GET /transactions?"));
-  const latest = new URL(transactions.at(-1)?.replace("GET ", "") ?? "/", "https://fixture.test").searchParams;
+  const queryAt = (index) => new URL(transactions.at(index)?.replace("GET ", "") ?? "/", "https://fixture.test").searchParams;
+  const latest = queryAt(isComparison ? -2 : -1);
   check(latest.get("mode") === "active" && latest.get("startDate") === start + "T00:00:00" && latest.get("endDate") === end + "T23:59:59",
     "the last activity request did not include both calendar-day boundaries");
   check(latest.get("linkedUserId") === (isLinked ? "2" : null), "activity request used the wrong workspace");
-  check(transactions.length === (isCustom || isPrevious || isLinked ? 2 : 1), "unexpected repeat activity requests");
+  check(transactions.length === (isElapsed ? 3 : isCustom || isPrevious || isLinked || isComparison ? 2 : 1),
+    "unexpected repeat activity requests");
+  if (isComparison) {
+    const reference = queryAt(-1);
+    check(reference.get("startDate") === "2026-03-01T00:00:00"
+      && reference.get("endDate") === (isElapsed ? "2026-03-20T23:59:59" : "2026-03-31T23:59:59"),
+      "comparison request did not use the prior month");
+    check(overview.comparisonDates.length === 2 && overview.comparisonDates.every((date) => date.includes("2026")),
+      "comparison dates are missing");
+    const expectedDeltas = isElapsed ? ["↑2,470.25 USD", "↑2,011.50 USD", "↑458.75 USD"]
+      : isRussian ? ["↑2 919,00 USD", "↑2 031,50 USD", "↑887,50 USD"]
+      : ["↑2,919.00 USD", "↑2,031.50 USD", "↑887.50 USD"];
+    check(overview.comparisonDeltas.map(({ text }) => text).join() === expectedDeltas.join()
+      && overview.comparisonDeltas.map(({ tone }) => tone).join() === "income,expense,income"
+      && overview.comparisonDeltas.every(({ fits }) => fits), "incorrect or overflowing comparison metrics");
+    check(overview.categoryChanges.length === 2 && overview.categoryChanges.every(({ count, fits }) => count > 0 && fits),
+      "missing or overflowing category changes");
+  } else {
+    check(overview.comparisonDates.length === 0 && overview.comparisonDeltas.length === 0, "comparison is visible by default");
+  }
   check(!state.requestLog.some((request) => /GET \/(?:accounts\/details|transactions\/summary)/.test(request)), "requested current balances or a redundant summary");
   if (isLinked) check(state.readOnlyNoticeVisible && state.requestLog.includes("GET /categories?mode=ALL&linkedUserId=2"), "missing linked workspace authorization context");
   return failures;
