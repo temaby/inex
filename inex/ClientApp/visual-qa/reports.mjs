@@ -45,7 +45,7 @@ const states = [
     routePath: width === 1440 ? "/reports" : overviewRoute,
     interaction: width === 1440 ? "open-overview" : undefined,
   })),
-  ...[1440, 1024, 390, 360].map((width) => ({
+  ...[1920, 1440, 1280, 1024, 768, 390, 360].map((width) => ({
     name: `overview-comparison-${width}`,
     screenshot: `overview-comparison-${width}.png`,
     viewport: { width, height: defaultViewportHeight },
@@ -60,7 +60,16 @@ const states = [
     viewport: { width, height: defaultViewportHeight },
     scenario: "overview-dense",
     routePath: overviewRoute,
+    interaction: "compare-overview-periods",
   })),
+  {
+    name: "overview-comparison-disclosures-390",
+    screenshot: "overview-comparison-disclosures-390.png",
+    viewport: { width: 390, height: defaultViewportHeight },
+    scenario: "overview-reference-only",
+    routePath: overviewRoute,
+    interaction: "compare-overview-periods",
+  },
   {
     name: "overview-comparison-elapsed-390",
     screenshot: "overview-comparison-elapsed-390.png",
@@ -315,8 +324,8 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
         return jsonResponse({ data: scenario === "overview-missing-rates" ? [] : fixture.reportsVisualFixtureRates });
       }
       if (url.pathname === "/api/categories" && method === "GET") {
-        const categories = scenario === "overview-dense"
-          ? fixture.reportsVisualFixtureDenseOverviewCategories : fixture.reportsVisualFixtureCategories;
+        const categories = scenario === "overview-dense" ? fixture.reportsVisualFixtureDenseOverviewCategories
+          : scenario === "overview-reference-only" ? fixture.reportsVisualFixtureReferenceOnlyCategories : fixture.reportsVisualFixtureCategories;
         const isScopedOverview = scenario === "linked" && scenarioRef.overview && url.searchParams.get("linkedUserId") === "2";
         return jsonResponse({ data: isScopedOverview
           ? categories.map((category) => ({
@@ -328,6 +337,7 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
         const startDate = url.searchParams.get("startDate");
         const endDate = url.searchParams.get("endDate");
         const transactions = scenario === "overview-dense" ? fixture.reportsVisualFixtureDenseOverviewTransactions
+          : scenario === "overview-reference-only" ? fixture.reportsVisualFixtureReferenceOnlyTransactions
           : url.searchParams.get("linkedUserId") === "2"
           ? fixture.reportsVisualFixtureLinkedOverviewTransactions : fixture.reportsVisualFixtureOverviewTransactions;
         if (startDate === "2026-04-15T00:00:00") await wait(500);
@@ -405,10 +415,38 @@ function selectedMonthIndex(state) {
   return state.monthIndex ?? (state.scenario === "history-sub-cent" ? 0 : state.scenario === "history-skewed" ? 2 : 3);
 }
 
+const overviewHeaderGeometry = `(() => {
+  const selectors = ['.inex-page-head__title', '.inex-page-head__right button', '.overview-period__preset',
+    '.overview-period__range', '.overview-period__compare'];
+  return selectors.map((selector) => {
+    const { left, top, width, height } = document.querySelector(selector).getBoundingClientRect();
+    return [left, top, width, height];
+  });
+})()`;
+
 async function applyInteraction(client, state) {
   if (state.interaction === "compare-overview-periods") {
-    await evaluate(client, "document.querySelector('.overview-period__compare input').click()");
-    await waitFor(client, "document.querySelectorAll('.financial-overview .report-summary__detail [data-tone]').length === 3");
+    await evaluate(client, "document.fonts.ready.then(() => true)", true);
+    const original = JSON.stringify(await evaluate(client, overviewHeaderGeometry));
+    const toggle = async (enabled) => {
+      await evaluate(client, "document.querySelector('.overview-period__compare input').click()");
+      await waitFor(client, enabled
+        ? "document.querySelectorAll('.financial-overview .report-summary__detail [data-tone]').length === 3"
+        : "!document.querySelector('.overview-period__dates') && Boolean(document.querySelector('.report-summary'))");
+      const current = JSON.stringify(await evaluate(client, overviewHeaderGeometry));
+      if (current !== original) throw new Error(`${state.name}: header geometry changed when toggling comparison (${original} → ${current})`);
+    };
+    await toggle(true);
+    if (state.name !== "overview-comparison-elapsed-390") {
+      await toggle(false);
+      await toggle(true);
+    }
+    if (state.scenario === "overview-reference-only") {
+      const disclosures = "document.querySelectorAll('.overview-category-disclosure')";
+      const closed = await evaluate(client, `[...${disclosures}].map((detail) => !detail.open && detail.querySelector('summary').textContent.endsWith('(1)'))`);
+      if (closed.length !== 2 || closed.some((value) => !value)) throw new Error("Expected two collapsed disclosures with one category each");
+      await evaluate(client, `${disclosures}[0].querySelector('summary').click()`);
+    }
     return;
   }
   if (state.interaction === "open-overview") {
@@ -663,25 +701,40 @@ async function collectMetrics(client, state, apiRequestCount) {
     const cards = [...document.querySelectorAll('.overview-distributions > section')];
     const legend = [...document.querySelectorAll('.overview-distributions .visual-dashboard-legend > li > button')];
     const centerLabels = [...document.querySelectorAll('.overview-distributions .visual-dashboard-donut__center > span:first-child')];
-    const series = [...document.querySelectorAll('.overview-comparison [data-qa="visual-flow-bar"]')];
+    const comparisonDates = document.querySelector('.overview-period__dates');
+    const title = document.querySelector('.inex-page-head__title').getBoundingClientRect();
+    const nav = document.querySelector('.inex-page-head__right button');
+    const controlRects = controls.map((control) => control.getBoundingClientRect());
+    const expenseDonut = cards[0]?.querySelector('.visual-dashboard-donut')?.getBoundingClientRect();
+    const expenseLegend = cards[0]?.querySelector('.visual-dashboard-legend')?.getBoundingClientRect();
     const stack = [...document.querySelectorAll('[data-qa="visual-income-stack"] > button')];
     const incomeSwatches = [...document.querySelectorAll('.overview-distributions .visual-dashboard-income .visual-dashboard-swatch')];
     return {
       hasOverviewTitle: /Financial Overview|Финансовый обзор/.test(document.querySelector("h1")?.textContent ?? ""),
-      controlsFit: controls.length === 3 && controls.every(withinViewport),
+      controlsFit: controls.length === 3 && controls.every(withinViewport) && withinViewport(nav)
+        && [...document.querySelectorAll('.overview-period__range input, .overview-period__preset .ant-select-selection-item')]
+          .every((control) => control.scrollWidth <= control.clientWidth + 2),
+      headerRowsFit: nav.getBoundingClientRect().top < title.bottom
+        && nav.getBoundingClientRect().left >= title.right - 1
+        && controlRects[0].top >= Math.max(title.bottom, nav.getBoundingClientRect().bottom)
+        && (innerWidth > 480 ? controlRects[0].top === controlRects[1].top : controlRects[0].bottom < controlRects[1].top)
+        && (innerWidth > 768 ? controlRects[1].top === controlRects[2].top : controlRects[2].top > controlRects[1].bottom),
       popupFit: popup ? withinViewport(popup) : null,
       query: location.search,
       dates: [...document.querySelectorAll('.overview-period__range input')].map((input) => input.value),
       summary: [...document.querySelectorAll('.financial-overview .report-summary dd:not(.report-summary__detail)')].map((value) => value.textContent.replace(/\\s+/g, ' ').trim()),
-      comparisonDates: [...document.querySelectorAll('.overview-period__dates span')].map((value) => value.textContent),
+      comparisonDates: comparisonDates?.textContent ?? "",
+      comparisonDatesBelowControls: comparisonDates?.getBoundingClientRect().top >= Math.max(...controlRects.map(({ bottom }) => bottom)),
       comparisonDeltas: [...document.querySelectorAll('.financial-overview .report-summary__detail')].map((value) => ({
         text: value.textContent.replace(/\\s+/g, ' ').trim(),
         tone: value.querySelector('[data-tone]')?.dataset.tone,
         fits: value.scrollWidth <= value.clientWidth + 1,
       })),
-      categoryChanges: [...document.querySelectorAll('.overview-category-changes')].map((section) => ({
-        count: section.querySelectorAll('li').length,
-        fits: [...section.querySelectorAll('li')].every((row) => row.scrollWidth <= row.clientWidth + 1),
+      categoryChangeCount: legend.filter((row) => row.querySelector('.visual-dashboard-legend__change')?.textContent).length,
+      disclosures: [...document.querySelectorAll('.overview-category-disclosure')].map((detail) => ({
+        open: detail.open,
+        rows: [...detail.querySelectorAll('li')].map((row) => row.textContent.replace(/\\s+/g, ' ').trim()),
+        fits: detail.scrollWidth <= detail.clientWidth + 1,
       })),
       cards: cards.map((card) => ({
         top: card.getBoundingClientRect().top,
@@ -696,9 +749,9 @@ async function collectMetrics(client, state, apiRequestCount) {
       incomeStackMatchesLegend: stack.length === incomeSwatches.length
         && stack.every((segment, index) => segment.style.background === incomeSwatches[index].style.background)
         && (!stack.length || Math.abs(stack.reduce((sum, segment) => sum + parseFloat(segment.style.width), 0) - 100) < 0.01),
-      bars: series.map((bar) => ({ width: parseFloat(bar.style.width), color: getComputedStyle(bar).backgroundColor })),
-      comparisonWidth: document.querySelector('.overview-comparison')?.getBoundingClientRect().width,
-      comparisonLabels: [...document.querySelectorAll('.overview-comparison__row > span:first-child')].map((label) => label.textContent),
+      hasRedundantTotals: !!document.querySelector('.financial-overview [data-qa="visual-flow-bar"], .financial-overview [data-qa="visual-income-total"]'),
+      chartAndLegendSeparate: !expenseDonut || !expenseLegend || expenseDonut.right <= expenseLegend.left + 1
+        || expenseDonut.bottom <= expenseLegend.top + 1,
       legendsFit: legend.every((row) => [row, ...row.children].every((item) => item.scrollWidth <= item.clientWidth + 1)),
       donutLabelsFit: centerLabels.every((label) => label.scrollHeight <= label.clientHeight + 1),
       amountCount: legend.filter((row) => row.querySelector('.visual-dashboard-legend__amount')?.textContent).length,
@@ -955,6 +1008,7 @@ function collectOverviewFailures(state) {
               : ["3,220.25 USD", "2,031.50 USD", "+1,188.75 USD"];
   check(overview?.hasOverviewTitle && !overview.accountBalancesVisible, "missing title or the report displays present-day balances");
   check(overview?.controlsFit, "period controls do not fit the viewport");
+  check(overview?.headerRowsFit, "title, navigation and period controls do not fit their expected rows");
   if (state.interaction === "open-overview-calendar") check(overview?.popupFit, "calendar popup does not fit the viewport");
   check(overview?.dates.join() === [start, end].join(), "selected range differs from the input dates");
   check(state.summaryBarCount === 1 && state.summaryMetricCount === 3 && !state.overflowingSummaryMetrics, "expected one unified summary with three unobstructed metrics");
@@ -963,27 +1017,21 @@ function collectOverviewFailures(state) {
   const sideBySide = state.viewport.width >= 1280;
   check(expenseCard && incomeCard && (sideBySide
     ? Math.abs(expenseCard.top - incomeCard.top) < 1 && expenseCard.right < incomeCard.left
-      && Math.abs(expenseCard.width / incomeCard.width - 2) < 0.02
+      && Math.abs(expenseCard.width / incomeCard.width - 65 / 35) < 0.02
     : Math.abs(expenseCard.left - incomeCard.left) < 1 && expenseCard.top < incomeCard.top), "category cards use the wrong responsive layout");
   if (sideBySide && !isPrevious && !isMissing) {
     check(incomeCard?.height < expenseCard?.height, "income card stretches to match the expense card");
   }
   check(overview?.legendsFit && overview?.amountCount === overview?.shareCount, "category legend amounts and percentage shares do not fit or are missing");
   check(overview?.donutLabelsFit, "a donut center label is clipped");
+  check(overview?.chartAndLegendSeparate, "the expense donut and legend overlap");
   check(overview?.expenseDonut === !(isEmpty || isPrevious || isMissing) && !overview?.incomeDonut, "wrong category donut visualization");
   check(overview?.incomeStackMatchesLegend && (isEmpty ? !overview.incomeStackCount : overview.incomeStackCount > 0),
     "income stack is absent or does not match the legend");
   if (isDense) check(overview?.amountCount === 14 && overview.incomeStackCount === 5, "dense chart rows are missing");
   check(overview?.expenseEmpty === (isEmpty || isPrevious) && overview?.incomeEmpty === isEmpty, "incorrect empty state");
   if (isMissing) check(overview.rateWarning?.includes("PLN"), "missing exchange rate warning");
-  if (isEmpty || isMissing) check(!overview?.bars.length, "comparison bars shown without complete activity");
-  else {
-    const [income, expense] = overview?.bars ?? [];
-    check(overview?.bars.length === 2 && Math.abs(Math.max(income.width, expense.width) - 100) < 0.01
-      && income.color !== expense.color, "comparison bars do not use a shared scale and distinct colors");
-    check(overview?.comparisonWidth <= 448 && overview.comparisonLabels.join() === (isRussian ? "Доходы,Расходы" : "Income,Expenses"),
-      "comparison bars are too wide or missing labels");
-  }
+  check(!overview?.hasRedundantTotals, "redundant summary bars or repeated income total are visible");
   const transactions = state.requestLog.filter((request) => request.startsWith("GET /transactions?"));
   const queryAt = (index) => new URL(transactions.at(index)?.replace("GET ", "") ?? "/", "https://fixture.test").searchParams;
   const latest = queryAt(isComparison ? -2 : -1);
@@ -997,18 +1045,24 @@ function collectOverviewFailures(state) {
     check(reference.get("startDate") === "2026-03-01T00:00:00"
       && reference.get("endDate") === (isElapsed ? "2026-03-20T23:59:59" : "2026-03-31T23:59:59"),
       "comparison request did not use the prior month");
-    check(overview.comparisonDates.length === 2 && overview.comparisonDates.every((date) => date.includes("2026")),
-      "comparison dates are missing");
-    const expectedDeltas = isElapsed ? ["↑2,470.25 USD", "↑2,011.50 USD", "↑458.75 USD"]
+    check(overview.comparisonDatesBelowControls && overview.comparisonDates.match(/2026/g)?.length >= 2,
+      "comparison dates are missing or outside their row");
+    const referenceOnly = state.scenario === "overview-reference-only";
+    const expectedDeltas = isDense ? ["↑10,000.00 USD", "↑123,457,150.00 USD", "↓123,447,150.00 USD"]
+      : referenceOnly ? ["↑2,894.00 USD", "↑1,981.50 USD", "↑912.50 USD"]
+      : isElapsed ? ["↑2,470.25 USD", "↑2,011.50 USD", "↑458.75 USD"]
       : isRussian ? ["↑2 919,00 USD", "↑2 031,50 USD", "↑887,50 USD"]
       : ["↑2,919.00 USD", "↑2,031.50 USD", "↑887.50 USD"];
     check(overview.comparisonDeltas.map(({ text }) => text).join() === expectedDeltas.join()
-      && overview.comparisonDeltas.map(({ tone }) => tone).join() === "income,expense,income"
+      && overview.comparisonDeltas.map(({ tone }) => tone).join() === `income,expense,${isDense ? "expense" : "income"}`
       && overview.comparisonDeltas.every(({ fits }) => fits), "incorrect or overflowing comparison metrics");
-    check(overview.categoryChanges.length === 2 && overview.categoryChanges.every(({ count, fits }) => count > 0 && fits),
-      "missing or overflowing category changes");
+    check(overview.categoryChangeCount === overview.amountCount, "a category row is missing its comparison");
+    check(referenceOnly ? overview.disclosures.length === 2 && overview.disclosures[0].open && !overview.disclosures[1].open
+      && overview.disclosures.every(({ rows, fits }) => rows.length === 1 && fits) : !overview.disclosures.length,
+    "incorrect comparison-only categories or disclosure layout");
   } else {
-    check(overview.comparisonDates.length === 0 && overview.comparisonDeltas.length === 0, "comparison is visible by default");
+    check(!overview.comparisonDates && !overview.comparisonDeltas.length && !overview.categoryChangeCount && !overview.disclosures.length,
+      "comparison is visible by default");
   }
   check(!state.requestLog.some((request) => /GET \/(?:accounts\/details|transactions\/summary)/.test(request)), "requested current balances or a redundant summary");
   if (isLinked) check(state.readOnlyNoticeVisible && state.requestLog.includes("GET /categories?mode=ALL&linkedUserId=2"), "missing linked workspace authorization context");

@@ -22,6 +22,9 @@ export const ExpenseDistribution = ({
 }) => {
     const { t, i18n } = useTranslation();
     const titleId = useId();
+    const comparison = period?.comparison;
+    const changeId = (slice: DashboardCategorySlice) => `${titleId}-change-${slice.key}`;
+    const legendLabel = (slice: DashboardCategorySlice) => comparison?.getLabel(slice) ?? slice.label;
     const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
     const [focusedCategory, setFocusedCategory] = useState<string | null>(null);
     const [otherExpanded, setOtherExpanded] = useState(false);
@@ -171,8 +174,9 @@ export const ExpenseDistribution = ({
                                 <li key={slice.key}>
                                     <button
                                         aria-expanded={slice.isOther ? otherExpanded : undefined}
+                                        aria-describedby={comparison ? changeId(slice) : undefined}
                                         aria-label={t("dashboard.visual.selectCategory", {
-                                            category: slice.label, percentage: percentage(slice.amount), amount: money(slice.amount),
+                                            category: legendLabel(slice), percentage: percentage(slice.amount), amount: money(slice.amount),
                                         })}
                                         className={highlightedCategory === slice.key ? "is-highlighted" : undefined}
                                         data-category-key={slice.key}
@@ -184,17 +188,19 @@ export const ExpenseDistribution = ({
                                         type="button"
                                     >
                                         <span aria-hidden="true" className="visual-dashboard-swatch" style={{ background: EXPENSE_CATEGORY_COLORS[index % EXPENSE_CATEGORY_COLORS.length] }} />
-                                        <span className="visual-dashboard-legend__name">{slice.label}</span>
+                                        <span className="visual-dashboard-legend__name">{legendLabel(slice)}</span>
                                         <strong className="visual-dashboard-legend__percentage">{percentage(slice.amount)}</strong>
                                         <span className="visual-dashboard-legend__amount"><Num currency={baseCurrency} currencySize="sm" fractionDigits={period ? "currency" : dashboardFractionDigits(slice.amount)} kind="neutral" locale={locale} value={slice.amount} /></span>
+                                        {comparison && <span className="visual-dashboard-legend__change">{comparison.renderChange(slice, changeId(slice))}</span>}
                                     </button>
                                     {slice.isOther && otherExpanded && slice.members ? (
                                         <ol className="visual-dashboard-legend__members">
                                             {slice.members.map((member) => (
                                                 <li key={member.key}>
                                                     <button
+                                                        aria-describedby={comparison ? changeId(member) : undefined}
                                                         aria-label={t("dashboard.visual.selectCategory", {
-                                                            category: member.label,
+                                                            category: legendLabel(member),
                                                             percentage: percentage(member.amount),
                                                             amount: money(member.amount),
                                                         })}
@@ -206,8 +212,9 @@ export const ExpenseDistribution = ({
                                                         onMouseLeave={() => setHoveredCategory(null)}
                                                         type="button"
                                                     >
-                                                        <span>{member.label}{period ? ` · ${percentage(member.amount)}` : null}</span>
+                                                        <span>{legendLabel(member)}{period ? ` · ${percentage(member.amount)}` : null}</span>
                                                         <Num currency={baseCurrency} currencySize="sm" fractionDigits={period ? "currency" : 2} kind="neutral" locale={locale} value={member.amount} />
+                                                        {comparison && <span className="visual-dashboard-legend__change">{comparison.renderChange(member, changeId(member))}</span>}
                                                     </button>
                                                 </li>
                                             ))}
@@ -219,7 +226,7 @@ export const ExpenseDistribution = ({
                     </div>
                 )}
             </Spin>
-            {period?.footer}
+            {comparison?.disclosures}
         </section>
     );
 };

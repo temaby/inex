@@ -208,6 +208,26 @@
     flex-wrap: wrap;
 }
 
+.inex-page-head__frame.inex-page-head__frame--with-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.inex-page-head__frame--with-controls .inex-page-head__right {
+    width: auto;
+}
+
+.inex-page-head__controls {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+html:has(.inex-page-head__frame--with-controls) {
+    scrollbar-gutter: stable;
+}
+
 .inex-page-head__main {
     min-width: 0;
 }

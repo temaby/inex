@@ -25,6 +25,7 @@ interface AppShellProps {
     title: string;
     subtitle?: string;
     extra?: React.ReactNode;
+    controls?: React.ReactNode;
     children: React.ReactNode;
 }
 
@@ -58,7 +59,7 @@ const getInitials = (username?: string) => {
     return normalized.slice(0, 2).toUpperCase();
 };
 
-const AppShell = ({ frame, title, subtitle, extra, children }: AppShellProps) => {
+const AppShell = ({ frame, title, subtitle, extra, controls, children }: AppShellProps) => {
     const { t } = useTranslation();
     const navigate = useNavigate();
     const dispatch = useAppDispatch();
@@ -206,12 +207,13 @@ const AppShell = ({ frame, title, subtitle, extra, children }: AppShellProps) =>
             ) : null}
 
             <div className="inex-page-head r-page-head">
-                <div className={`inex-page-frame inex-page-frame--${frame} inex-page-head__frame`}>
+                <div className={`inex-page-frame inex-page-frame--${frame} inex-page-head__frame${controls ? " inex-page-head__frame--with-controls" : ""}`}>
                     <div className="inex-page-head__main">
                         {subtitle && <div className="inex-page-head__subtitle" data-qa="page-eyebrow">{subtitle}</div>}
                         <h1 className="inex-page-head__title r-page-head-title" data-qa="page-title">{title}</h1>
                     </div>
                     {extra && <div className="inex-page-head__right r-page-head-right" data-qa="page-primary-action">{extra}</div>}
+                    {controls && <div className="inex-page-head__controls">{controls}</div>}
                 </div>
             </div>
 

@@ -10,6 +10,10 @@ import "./financial-overview.css";
 
 const selectablePresets = [...overviewPresets, "custom"] as const;
 
+function isWholeMonth([start, end]: OverviewRange) {
+    return start.date() === 1 && start.isSame(end, "month") && end.date() === end.daysInMonth();
+}
+
 export default function FinancialOverviewPeriodControls({ period: { preset, range }, comparison, onCompareChange }: {
     period: OverviewPeriod;
     comparison?: OverviewComparisonPeriod;
@@ -20,10 +24,21 @@ export default function FinancialOverviewPeriodControls({ period: { preset, rang
     const [calendarOpen, setCalendarOpen] = useState(false);
     const picker = useRef<ElementRef<typeof DatePicker.RangePicker>>(null);
     const id = useId();
-    const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" });
-    const formatRange = ([start, end]: OverviewRange) => start.isSame(end, "day")
-        ? dateFormat.format(start.toDate())
-        : `${dateFormat.format(start.toDate())} – ${dateFormat.format(end.toDate())}`;
+    let comparisonDescription: string | undefined;
+    if (comparison) {
+        const { primary, reference } = comparison;
+        const useMonthNames = isWholeMonth(primary) && reference !== null && isWholeMonth(reference);
+        const formatter = new Intl.DateTimeFormat(i18n.language, useMonthNames
+            ? { month: "long", year: "numeric" }
+            : { dateStyle: "medium" });
+        const formatRange = ([start, end]: OverviewRange) => {
+            const first = formatter.format(start.toDate());
+            return useMonthNames || start.isSame(end, "day") ? first : `${first} – ${formatter.format(end.toDate())}`;
+        };
+        comparisonDescription = reference
+            ? t("reports.overview.comparisonRanges", { primary: formatRange(primary), reference: formatRange(reference) })
+            : `${formatRange(primary)} · ${t("reports.overview.referenceRangeUnavailable")}`;
+    }
 
     return (
         <div className="overview-period" role="group" aria-label={t("reports.periodControl")}>
@@ -69,12 +84,7 @@ export default function FinancialOverviewPeriodControls({ period: { preset, rang
                 onChange={(event) => onCompareChange(event.target.checked)}>
                 {t("reports.overview.compare")}
             </Checkbox>
-            {comparison && <div className="overview-period__dates" aria-live="polite">
-                <span>{t("reports.overview.primaryRange", { range: formatRange(comparison.primary) })}</span>
-                <span>{comparison.reference
-                    ? t("reports.overview.referenceRange", { range: formatRange(comparison.reference) })
-                    : t("reports.overview.referenceRangeUnavailable")}</span>
-            </div>}
+            {comparisonDescription && <div className="overview-period__dates" aria-live="polite">{comparisonDescription}</div>}
         </div>
     );
 }

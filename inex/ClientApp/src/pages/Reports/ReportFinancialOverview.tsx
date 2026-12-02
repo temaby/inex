@@ -6,7 +6,6 @@ import { InExButton, Num } from "../../components/primitives";
 import { transactionsDefaultFilter } from "../../store/transactions/transactions-slice";
 import { ExpenseDistribution } from "../Dashboard/ExpenseDistribution";
 import { IncomeDistribution } from "../Dashboard/IncomeDistribution";
-import { IncomeExpenseComparison } from "../Dashboard/IncomeExpenseComparison";
 import {
     buildDashboardCategorySlices, type DashboardCategoryMode, type DashboardCategorySlice, type DashboardFlow,
 } from "../Dashboard/dashboard-utils";
@@ -14,7 +13,7 @@ import { buildTransactionFilterSearch } from "../Transactions/transaction-filter
 import type { ReportsHubContext } from "../Reports";
 import { getOverviewTransactionRange, type OverviewPeriod, type OverviewRange } from "./financial-overview-period";
 import {
-    createOverviewRounder, getOverviewCategoryChanges, getOverviewSummary, getOverviewTotals,
+    createOverviewRounder, getOverviewCategoryAmountChange, getOverviewCategoryChanges, getOverviewSummary, getOverviewTotals,
 } from "./financial-overview-comparison";
 import OverviewChange from "./OverviewChange";
 import ReportSummaryMetrics from "./ReportSummaryMetrics";
@@ -109,32 +108,60 @@ function OverviewResults({ data, range, comparing }: {
 
     const categoryComparison = (flow: DashboardFlow) => {
         if (!comparing) return undefined;
+        const slices = primary.visible?.[flow] ?? [];
         const changes = comparisonReady && previous.visible ? getOverviewCategoryChanges(
-            primary.visible?.[flow] ?? [], previous.visible[flow], round, primary.incomplete?.[flow], previous.incomplete?.[flow],
-        ) : undefined;
+            slices, previous.visible[flow], round, primary.incomplete?.[flow], previous.incomplete?.[flow],
+        ) : [];
+        const byId = new Map(changes.map((change) => [change.id, change]));
+        const renderChange = ({ id, amount, members }: DashboardCategorySlice, descriptionId: string) => {
+            let change = byId.get(id)?.change;
+            // Other follows the membership of the current legend, even when the previous ranking differs.
+            if (members) {
+                const referenceAmounts = members.map((member) => {
+                    const match = byId.get(member.id);
+                    return match?.change === undefined ? undefined : match.referenceAmount;
+                });
+                if (referenceAmounts.every((value) => value !== undefined)) {
+                    const reference = referenceAmounts.reduce((sum, value) => sum + value, 0);
+                    change = getOverviewCategoryAmountChange(amount, reference, round);
+                }
+            }
+            return <OverviewChange change={change} currency={currency} metric={flow}
+                pending={comparisonPending} descriptionId={descriptionId} compact />;
+        };
         const labels = new Map<string | undefined, number>();
-        changes?.forEach(({ label }) => labels.set(label, (labels.get(label) ?? 0) + 1));
-        const label = reportLabel(flow === "income" ? "incomeCategoryChanges" : "expenseCategoryChanges");
-        return (
-            <section className="overview-category-changes" aria-label={label}>
-                <h3>{label}</h3>
-                {changes?.length ? (
+        for (const entry of changes) labels.set(entry.label, (labels.get(entry.label) ?? 0) + 1);
+        const getLabel = ({ id, label }: Pick<DashboardCategorySlice, "id"> & { label?: string }) => {
+            if (!label || id == null || (labels.get(label) ?? 0) < 2) return label ?? "";
+            const key = categories.find((category) => category.id === id)?.key || id;
+            return `${label} (${key})`;
+        };
+        const disclosure = (entries: typeof changes, label: string) => {
+            if (!entries.length) return null;
+            return (
+                <details className="overview-category-disclosure" key={`${label}:${mode}:${parents[flow] ?? "all"}`}>
+                    <summary>{t(`reports.overview.${label}`, { count: entries.length })}</summary>
                     <ul>
-                        {changes.map(({ id, label, referenceOnly, change }) => (
+                        {entries.map(({ id, label, change }) => (
                             <li key={id}>
-                                <span>
-                                    {label}
-                                    {(labels.get(label) ?? 0) > 1 && <small>{categories.find((category) => category.id === id)?.key}</small>}
-                                    {referenceOnly && <small>{reportLabel(flow === "income" ? "noCurrentCategoryIncome" : "noCurrentCategorySpending")}</small>}
-                                </span>
-                                <OverviewChange change={change} currency={currency} metric={flow} />
+                                <span>{getLabel({ id, label })}</span>
+                                <OverviewChange change={change} currency={currency} metric={flow} compact />
                             </li>
                         ))}
                     </ul>
-                ) : <OverviewChange change={changes ? 0 : undefined} currency={currency} metric={flow}
-                    pending={comparisonPending} />}
-            </section>
-        );
+                </details>
+            );
+        };
+        return {
+            renderChange,
+            getLabel,
+            disclosures: <>
+                {disclosure(changes.filter(({ referenceOnly }) => referenceOnly),
+                    flow === "income" ? "noCurrentCategoryIncome" : "noCurrentCategorySpending")}
+                {missingRates[flow].length > 0 && disclosure(changes.filter(({ referenceOnly }) => !referenceOnly),
+                    "unavailableDistributionChanges")}
+            </>,
+        };
     };
 
     const selectCategory = (flow: DashboardFlow, slice: DashboardCategorySlice) => {
@@ -166,7 +193,7 @@ function OverviewResults({ data, range, comparing }: {
             total: totals[flow],
             totalLabel: reportLabel(flow === "income" ? "periodIncome" : "periodExpenses"),
             emptyLabel: reportLabel(flow === "income" ? "emptyIncome" : "emptyExpenses"),
-            footer: categoryComparison(flow),
+            comparison: categoryComparison(flow),
         },
     });
 
@@ -198,16 +225,6 @@ function OverviewResults({ data, range, comparing }: {
                         detail: comparisonDetail("result"),
                     },
                 ]} />
-                {!missing.length && (totals.income > 0 || totals.expense > 0) && (
-                    <div className="overview-comparison" aria-hidden="true">
-                        <IncomeExpenseComparison income={totals.income} expense={totals.expense} renderRow={(flow, bar) => (
-                            <div className="overview-comparison__row">
-                                <span>{reportLabel(flow === "income" ? "income" : "expenses")}</span>
-                                {bar}
-                            </div>
-                        )} />
-                    </div>
-                )}
             </section>
             <div className="overview-distributions">
                 <ExpenseDistribution {...distributionProps("expense")} categoryModeLabel={reportLabel("categoryMode")} onCategoryModeChange={(next) => {

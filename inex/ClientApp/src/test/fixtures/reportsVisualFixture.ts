@@ -204,6 +204,18 @@ export const reportsVisualFixtureLinkedOverviewTransactions: TransactionResponse
   comment: null, tags: [], refs: [],
 }));
 
+export const reportsVisualFixtureReferenceOnlyCategories: CategoryResponse[] = [
+  ...reportsVisualFixtureCategories,
+  { ...reportsVisualFixtureCategories[0], id: 413, key: "travel", name: "Travel", description: null },
+  { ...reportsVisualFixtureCategories[0], id: 414, key: "dividends", name: "Dividends", description: null },
+];
+
+export const reportsVisualFixtureReferenceOnlyTransactions: TransactionResponse[] = [
+  ...reportsVisualFixtureOverviewTransactions,
+  { ...reportsVisualFixtureOverviewTransactions[0], id: 100, categoryId: 413, amount: -50 },
+  { ...reportsVisualFixtureOverviewTransactions[0], id: 101, categoryId: 414, amount: 25 },
+];
+
 export const reportsVisualFixtureDenseOverviewCategories = reportsVisualFixtureCategories.map((category) => ({
   ...category,
   parentId: null,

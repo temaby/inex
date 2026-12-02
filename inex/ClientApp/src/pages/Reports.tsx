@@ -184,6 +184,15 @@ const Reports = () => {
         }
     };
 
+    const allReportsButton = (
+        <InExButton
+            kind="ghost"
+            icon={<ArrowLeft size={16} aria-hidden="true" />}
+            onClick={() => navigate("/reports")}
+        >
+            {t("reports.allReports")}
+        </InExButton>
+    );
     const extra = isHub ? (
         <div className="reports-hub-controls">
             <DatePicker
@@ -215,10 +224,9 @@ const Reports = () => {
                 {t("reports.monthlyPdfExport")}
             </InExButton>
         </div>
-    ) : (
+    ) : isOverview ? allReportsButton : (
         <div className={isHistory ? "reports-drill-actions cash-flow-actions" : "reports-drill-actions"}>
-            {overviewPeriod ? <FinancialOverviewPeriodControls period={overviewPeriod} comparison={overviewComparison}
-                onCompareChange={setCompareOverview} /> : <DatePicker
+            <DatePicker
                 picker={isHistory ? "year" : "month"}
                 value={isHistory ? dayjs().year(historyYear) : reportMonth.isValid() ? reportMonth : null}
                 format={isHistory ? "YYYY" : dateFormat}
@@ -230,20 +238,22 @@ const Reports = () => {
                 allowClear={false}
                 inputReadOnly
                 aria-label={t(isHistory ? "reports.yearControl" : "reports.monthControl")}
-            />}
-            <InExButton
-                kind="ghost"
-                icon={<ArrowLeft size={16} aria-hidden="true" />}
-                onClick={() => navigate("/reports")}
-            >
-                {t("reports.allReports")}
-            </InExButton>
+            />
+            {allReportsButton}
         </div>
     );
 
     return (
         <>
-            <BasicPage frame="analytics" title={title} subtitle={isHub ? t("reports.subtitleHub") : isHistory || isCategory || isOverview ? undefined : t("reports.subtitleDrilldown")} extra={extra}>
+            <BasicPage
+                frame="analytics"
+                title={title}
+                subtitle={isHub ? t("reports.subtitleHub") : isHistory || isCategory || isOverview ? undefined : t("reports.subtitleDrilldown")}
+                extra={extra}
+                controls={overviewPeriod && <FinancialOverviewPeriodControls
+                    period={overviewPeriod} comparison={overviewComparison} onCompareChange={setCompareOverview}
+                />}
+            >
                 <div className="reports-route">
                     {isLinkedMode ? (
                         <Alert
