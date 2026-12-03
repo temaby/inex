@@ -24,6 +24,7 @@ interface AppShellProps {
     frame: PageFrame;
     title: string;
     subtitle?: string;
+    headerClassName?: string;
     extra?: React.ReactNode;
     controls?: React.ReactNode;
     children: React.ReactNode;
@@ -59,7 +60,7 @@ const getInitials = (username?: string) => {
     return normalized.slice(0, 2).toUpperCase();
 };
 
-const AppShell = ({ frame, title, subtitle, extra, controls, children }: AppShellProps) => {
+const AppShell = ({ frame, title, subtitle, headerClassName, extra, controls, children }: AppShellProps) => {
     const { t } = useTranslation();
     const navigate = useNavigate();
     const dispatch = useAppDispatch();
@@ -206,7 +207,7 @@ const AppShell = ({ frame, title, subtitle, extra, controls, children }: AppShel
                 />
             ) : null}
 
-            <div className="inex-page-head r-page-head">
+            <div className={`inex-page-head r-page-head${headerClassName ? ` ${headerClassName}` : ""}`}>
                 <div className={`inex-page-frame inex-page-frame--${frame} inex-page-head__frame${controls ? " inex-page-head__frame--with-controls" : ""}`}>
                     <div className="inex-page-head__main">
                         {subtitle && <div className="inex-page-head__subtitle" data-qa="page-eyebrow">{subtitle}</div>}
