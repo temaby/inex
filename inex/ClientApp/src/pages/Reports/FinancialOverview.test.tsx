@@ -220,7 +220,7 @@ describe("Financial Overview report", () => {
         await user.click(screen.getByText("reports.overview.presets.previousMonth"));
         await waitFor(() => expect(finishPrevious).toBeDefined());
         expect(screen.getByLabelText("Test route")).toHaveTextContent("period=previousMonth");
-        expect(screen.getByRole("status", { name: "" })).toHaveTextContent("reports.overview.loading");
+        expect(within(screen.getByRole("main")).getByRole("status")).toHaveTextContent("reports.overview.loading");
         expect(screen.queryByText("Salary")).not.toBeInTheDocument();
         expect(screen.queryByRole("region", { name: "reports.overview.summary" })).not.toBeInTheDocument();
         expect(requestedTransactions()[1].get("endDate")).toBe(previousMonth.endOf("month").format("YYYY-MM-DDTHH:mm:ss"));
@@ -231,6 +231,22 @@ describe("Financial Overview report", () => {
         expect(document.querySelector('[data-qa="visual-income-stack"], [data-qa="visual-flow-bar"]')).toBeNull();
         expect(requestedTransactions()).toHaveLength(2);
         expect(apiClientMock.get).not.toHaveBeenCalledWith(expect.stringContaining("/exchange/rates/"), expect.anything());
+    });
+
+    it("keeps the comparison checkbox and report navigation in keyboard order when a reference is unavailable", async () => {
+        const user = userEvent.setup();
+        renderReports("/reports/overview?start=1970-02-01&end=1970-04-30");
+        await screen.findByText("Salary");
+        const compare = screen.getByRole("checkbox", { name: compareLabel });
+        const navigation = screen.getByRole("button", { name: "reports.allReports" });
+        compare.focus();
+        await user.keyboard("[Space]");
+        expect(compare).toBeChecked();
+        expect(screen.getByText("reports.overview.referenceRangeUnavailable")).toBeVisible();
+        await user.tab();
+        expect(navigation).toHaveFocus();
+        await user.keyboard("[Enter]");
+        expect(await screen.findByRole("heading", { name: "reports.title" })).toBeVisible();
     });
 
     it("uses custom inclusive dates and preserves them through category interactions", async () => {
@@ -406,7 +422,7 @@ describe("Financial Overview report", () => {
         expect(requestedTransactions()).toHaveLength(1);
 
         await user.click(compare);
-        expect(screen.getByText("reports.overview.comparisonRanges Dec 31, 2024 – Jan 1, 2025 Dec 29, 2024 – Dec 30, 2024")).toBeVisible();
+        expect(screen.getByText(/^reports\.overview\.comparisonRange December 29\s*–\s*30, 2024$/)).toBeVisible();
         expect(await summaryRegion().findByLabelText("reports.overview.decreasedBy: 24.75 USD")).toBeVisible();
         const expenseChange = summaryRegion().getByLabelText("reports.overview.decreasedBy: 50.00 USD");
         expect(expenseChange.closest("[data-tone]")).toHaveAttribute("data-tone", "income");
@@ -439,7 +455,7 @@ describe("Financial Overview report", () => {
         expect(requestedTransactions()).toHaveLength(2);
 
         await user.click(compare);
-        expect(screen.queryByText(/reports\.overview\.comparisonRanges/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/reports\.overview\.comparisonRange/)).not.toBeInTheDocument();
         expect(expenses.queryByText(/reports\.overview\.noCurrentCategorySpending/)).not.toBeInTheDocument();
         expect(expenses.queryByLabelText(/reports\.overview\.decreasedBy/)).not.toBeInTheDocument();
         await user.click(compare);
@@ -567,7 +583,7 @@ describe("Financial Overview report", () => {
         await user.click(screen.getByText("reports.overview.presets.previousMonth"));
         expect(compare).toBeChecked();
         const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
-        expect(screen.getByText(`reports.overview.comparisonRanges ${month.format(selected.toDate())} ${month.format(prior.toDate())}`)).toBeVisible();
+        expect(screen.getByText(`reports.overview.comparisonRange ${month.format(prior.toDate())}`)).toBeVisible();
         expect(await summaryRegion().findAllByLabelText("reports.overview.increasedBy: 40.00 USD")).toHaveLength(2);
         await act(async () => finishObsoleteReference?.(transactionsResponse([transaction(20, 9999)])));
         expect(summaryRegion().getAllByLabelText("reports.overview.increasedBy: 40.00 USD")).toHaveLength(2);

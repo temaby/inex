@@ -40,8 +40,8 @@ const states = [
     name: `overview-${width}`,
     screenshot: `overview-${width}.png`,
     viewport: { width, height: defaultViewportHeight },
-    scenario: width === 360 ? "russian" : "populated",
-    language: width === 360 ? "ru" : "en",
+    scenario: [1280, 360].includes(width) ? "russian" : "populated",
+    language: [1280, 360].includes(width) ? "ru" : "en",
     routePath: width === 1440 ? "/reports" : overviewRoute,
     interaction: width === 1440 ? "open-overview" : undefined,
   })),
@@ -49,8 +49,8 @@ const states = [
     name: `overview-comparison-${width}`,
     screenshot: `overview-comparison-${width}.png`,
     viewport: { width, height: defaultViewportHeight },
-    scenario: width === 360 ? "russian" : "populated",
-    language: width === 360 ? "ru" : "en",
+    scenario: [1280, 360].includes(width) ? "russian" : "populated",
+    language: [1280, 360].includes(width) ? "ru" : "en",
     routePath: overviewRoute,
     interaction: "compare-overview-periods",
   })),
@@ -62,6 +62,15 @@ const states = [
     routePath: overviewRoute,
     interaction: "compare-overview-periods",
   })),
+  {
+    name: "overview-comparison-long-russian-360",
+    screenshot: "overview-comparison-long-russian-360.png",
+    viewport: { width: 360, height: defaultViewportHeight },
+    scenario: "russian",
+    language: "ru",
+    routePath: overviewRoute + "?start=2027-01-15&end=2027-02-14",
+    interaction: "compare-overview-periods",
+  },
   {
     name: "overview-comparison-disclosures-390",
     screenshot: "overview-comparison-disclosures-390.png",
@@ -428,11 +437,13 @@ async function applyInteraction(client, state) {
   if (state.interaction === "compare-overview-periods") {
     await evaluate(client, "document.fonts.ready.then(() => true)", true);
     const original = JSON.stringify(await evaluate(client, overviewHeaderGeometry));
+    const comparisonReady = state.name === "overview-comparison-long-russian-360"
+      ? "Boolean(document.querySelector('.overview-period__dates:not(:empty)'))"
+      : "document.querySelectorAll('.financial-overview .report-summary__detail [data-tone]').length === 3";
     const toggle = async (enabled) => {
       await evaluate(client, "document.querySelector('.overview-period__compare input').click()");
-      await waitFor(client, enabled
-        ? "document.querySelectorAll('.financial-overview .report-summary__detail [data-tone]').length === 3"
-        : "!document.querySelector('.overview-period__dates') && Boolean(document.querySelector('.report-summary'))");
+      await waitFor(client, enabled ? comparisonReady
+        : "document.querySelector('.overview-period__dates:empty') && Boolean(document.querySelector('.report-summary'))");
       const current = JSON.stringify(await evaluate(client, overviewHeaderGeometry));
       if (current !== original) throw new Error(`${state.name}: header geometry changed when toggling comparison (${original} → ${current})`);
     };
@@ -701,10 +712,23 @@ async function collectMetrics(client, state, apiRequestCount) {
     const cards = [...document.querySelectorAll('.overview-distributions > section')];
     const legend = [...document.querySelectorAll('.overview-distributions .visual-dashboard-legend > li > button')];
     const centerLabels = [...document.querySelectorAll('.overview-distributions .visual-dashboard-donut__center > span:first-child')];
-    const comparisonDates = document.querySelector('.overview-period__dates');
+    const comparisonDates = document.querySelector('.overview-period__dates:not(:empty)');
     const title = document.querySelector('.inex-page-head__title').getBoundingClientRect();
     const nav = document.querySelector('.inex-page-head__right button');
     const controlRects = controls.map((control) => control.getBoundingClientRect());
+    const navRect = nav.getBoundingClientRect();
+    const frame = nav.closest('.inex-page-head__frame').getBoundingClientRect();
+    const [preset, range, compare] = controlRects;
+    const sameRow = (a, b) => Math.abs(a.top + a.height / 2 - b.top - b.height / 2) <= 1;
+    const onRight = (a, b) => a.right <= b.left + 1 && sameRow(a, b);
+    const titleAligned = Math.abs(title.left - frame.left) <= 1;
+    const navigationAligned = Math.abs(navRect.right - frame.right) <= 1;
+    const titleFits = innerWidth > 1200
+      ? title.right < preset.left && title.top < preset.bottom && title.bottom > preset.top
+      : title.bottom <= preset.top;
+    const periodFits = (innerWidth > 520 ? onRight(preset, range) : preset.bottom < range.top)
+      && (innerWidth > 730 ? onRight(range, compare) : range.bottom < compare.top);
+    const navigationFits = innerWidth > 920 ? onRight(compare, navRect) : compare.bottom < navRect.top;
     const expenseDonut = cards[0]?.querySelector('.visual-dashboard-donut')?.getBoundingClientRect();
     const expenseLegend = cards[0]?.querySelector('.visual-dashboard-legend')?.getBoundingClientRect();
     const stack = [...document.querySelectorAll('[data-qa="visual-income-stack"] > button')];
@@ -714,17 +738,16 @@ async function collectMetrics(client, state, apiRequestCount) {
       controlsFit: controls.length === 3 && controls.every(withinViewport) && withinViewport(nav)
         && [...document.querySelectorAll('.overview-period__range input, .overview-period__preset .ant-select-selection-item')]
           .every((control) => control.scrollWidth <= control.clientWidth + 2),
-      headerRowsFit: nav.getBoundingClientRect().top < title.bottom
-        && nav.getBoundingClientRect().left >= title.right - 1
-        && controlRects[0].top >= Math.max(title.bottom, nav.getBoundingClientRect().bottom)
-        && (innerWidth > 480 ? controlRects[0].top === controlRects[1].top : controlRects[0].bottom < controlRects[1].top)
-        && (innerWidth > 768 ? controlRects[1].top === controlRects[2].top : controlRects[2].top > controlRects[1].bottom),
+      headerRowsFit: titleAligned && navigationAligned && titleFits && periodFits && navigationFits,
       popupFit: popup ? withinViewport(popup) : null,
       query: location.search,
       dates: [...document.querySelectorAll('.overview-period__range input')].map((input) => input.value),
       summary: [...document.querySelectorAll('.financial-overview .report-summary dd:not(.report-summary__detail)')].map((value) => value.textContent.replace(/\\s+/g, ' ').trim()),
       comparisonDates: comparisonDates?.textContent ?? "",
-      comparisonDatesBelowControls: comparisonDates?.getBoundingClientRect().top >= Math.max(...controlRects.map(({ bottom }) => bottom)),
+      comparisonDatesFit: comparisonDates && withinViewport(comparisonDates)
+        && comparisonDates.scrollWidth <= comparisonDates.clientWidth + 1
+        && comparisonDates.getBoundingClientRect().top >= Math.max(navRect.bottom, ...controlRects.map(({ bottom }) => bottom))
+        && Math.abs(comparisonDates.getBoundingClientRect().left - preset.left) <= 1,
       comparisonDeltas: [...document.querySelectorAll('.financial-overview .report-summary__detail')].map((value) => ({
         text: value.textContent.replace(/\\s+/g, ' ').trim(),
         tone: value.querySelector('[data-tone]')?.dataset.tone,
@@ -985,6 +1008,15 @@ function collectOverviewFailures(state) {
   const failures = [];
   const { overview } = state;
   const check = (condition, message) => { if (!condition) failures.push(state.name + ": " + message); };
+  check(overview?.hasOverviewTitle && !overview.accountBalancesVisible, "missing title or the report displays present-day balances");
+  check(overview?.controlsFit, "period controls do not fit the viewport");
+  check(overview?.headerRowsFit, "title, navigation and period controls do not fit their expected rows");
+  if (state.name === "overview-comparison-long-russian-360") {
+    check(overview?.comparisonDatesFit && overview.comparisonDates === "Сравнение: 15 декабря 2026 – 14 января 2027",
+      "the localized cross-year label is incorrect or does not fit");
+    check(overview?.dates.join() === "2027-01-15,2027-02-14", "the comparison changed the selected range");
+    return failures;
+  }
   const isCustom = state.interaction === "custom-overview-period";
   const isPrevious = state.interaction === "select-overview-preset";
   const isLinked = state.scenario === "linked";
@@ -1006,9 +1038,6 @@ function collectOverviewFailures(state) {
           : isMissing ? ["3,220.25 USD", "Unavailable", "Unavailable"]
             : isRussian ? ["3 220,25 USD", "2 031,50 USD", "+1 188,75 USD"]
               : ["3,220.25 USD", "2,031.50 USD", "+1,188.75 USD"];
-  check(overview?.hasOverviewTitle && !overview.accountBalancesVisible, "missing title or the report displays present-day balances");
-  check(overview?.controlsFit, "period controls do not fit the viewport");
-  check(overview?.headerRowsFit, "title, navigation and period controls do not fit their expected rows");
   if (state.interaction === "open-overview-calendar") check(overview?.popupFit, "calendar popup does not fit the viewport");
   check(overview?.dates.join() === [start, end].join(), "selected range differs from the input dates");
   check(state.summaryBarCount === 1 && state.summaryMetricCount === 3 && !state.overflowingSummaryMetrics, "expected one unified summary with three unobstructed metrics");
@@ -1045,8 +1074,11 @@ function collectOverviewFailures(state) {
     check(reference.get("startDate") === "2026-03-01T00:00:00"
       && reference.get("endDate") === (isElapsed ? "2026-03-20T23:59:59" : "2026-03-31T23:59:59"),
       "comparison request did not use the prior month");
-    check(overview.comparisonDatesBelowControls && overview.comparisonDates.match(/2026/g)?.length >= 2,
-      "comparison dates are missing or outside their row");
+    const expectedComparisonDates = isRussian ? "Сравнение: март 2026"
+      : isElapsed ? /^Compared with March 1\s*–\s*20, 2026$/ : "Compared with March 2026";
+    check(overview.comparisonDatesFit && (typeof expectedComparisonDates === "string"
+      ? overview.comparisonDates === expectedComparisonDates : expectedComparisonDates.test(overview.comparisonDates)),
+    "comparison dates are incorrect or outside their row: " + overview.comparisonDates);
     const referenceOnly = state.scenario === "overview-reference-only";
     const expectedDeltas = isDense ? ["↑10,000.00 USD", "↑123,457,150.00 USD", "↓123,447,150.00 USD"]
       : referenceOnly ? ["↑2,894.00 USD", "↑1,981.50 USD", "↑912.50 USD"]

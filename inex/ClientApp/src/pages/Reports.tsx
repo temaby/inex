@@ -224,7 +224,14 @@ const Reports = () => {
                 {t("reports.monthlyPdfExport")}
             </InExButton>
         </div>
-    ) : isOverview ? allReportsButton : (
+    ) : overviewPeriod ? (
+        <FinancialOverviewPeriodControls
+            period={overviewPeriod}
+            comparison={overviewComparison}
+            onCompareChange={setCompareOverview}
+            navigation={allReportsButton}
+        />
+    ) : (
         <div className={isHistory ? "reports-drill-actions cash-flow-actions" : "reports-drill-actions"}>
             <DatePicker
                 picker={isHistory ? "year" : "month"}
@@ -248,11 +255,9 @@ const Reports = () => {
             <BasicPage
                 frame="analytics"
                 title={title}
+                headerClassName={isOverview ? "inex-page-head--overview" : undefined}
                 subtitle={isHub ? t("reports.subtitleHub") : isHistory || isCategory || isOverview ? undefined : t("reports.subtitleDrilldown")}
                 extra={extra}
-                controls={overviewPeriod && <FinancialOverviewPeriodControls
-                    period={overviewPeriod} comparison={overviewComparison} onCompareChange={setCompareOverview}
-                />}
             >
                 <div className="reports-route">
                     {isLinkedMode ? (
