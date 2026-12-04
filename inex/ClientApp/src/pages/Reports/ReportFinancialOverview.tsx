@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Spin } from "antd";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useOutletContext } from "react-router-dom";
@@ -63,7 +63,17 @@ function OverviewResults({ data, range, comparing }: {
     const navigate = useNavigate();
     const [mode, setMode] = useState<DashboardCategoryMode>("parent");
     const [parents, setParents] = useState<CategoryParents>({});
-    const { conversion, categories, currency, reference } = data;
+    const { categories, currency, reference } = data;
+    const lastResults = useRef<{ conversion: OverviewData["conversion"]; range: OverviewRange; currency: string }>();
+    const last = lastResults.current;
+    // An elapsed preset can request a different primary range on toggle. Keep the
+    // settled report visible until that range is ready. This component is keyed by scope.
+    const retained = data.pending && last?.currency === currency ? last : undefined;
+    const conversion = retained?.conversion ?? data.conversion;
+    const displayedRange = retained?.range ?? range;
+    useEffect(() => {
+        if (!data.pending && !data.error) lastResults.current = { conversion: data.conversion, range, currency };
+    }, [data.conversion, data.pending, data.error, range, currency]);
     const otherLabel = t("dashboard.categories.other");
     const round = useMemo(() => createOverviewRounder(currency), [currency]);
     const primary = useOverviewDistributions(conversion, categories, otherLabel, mode, parents);
@@ -73,7 +83,7 @@ function OverviewResults({ data, range, comparing }: {
         <Alert type="error" showIcon message={t("reports.overview.error")}
             action={data.retry && <InExButton kind="ghost" onClick={data.retry}>{t("reports.retry")}</InExButton>} />
     );
-    if (data.pending) return (
+    if (data.pending && !retained) return (
         <div className="report-panel overview-loading" role="status">
             <Spin size="small" /> {t("reports.overview.loading")}
         </div>
@@ -88,8 +98,8 @@ function OverviewResults({ data, range, comparing }: {
     const referenceMissing = [...new Set([
         ...(referenceRates?.incomeMissingRates ?? []), ...(referenceRates?.expenseMissingRates ?? []),
     ])];
-    const comparisonPending = Boolean(reference?.pending && !reference.error);
-    const comparisonReady = Boolean(reference && !reference.pending && !reference.error);
+    const comparisonPending = Boolean(reference && (data.pending || reference.pending) && !reference.error);
+    const comparisonReady = Boolean(reference && !data.pending && !reference.pending && !reference.error);
     const canCompare = (flow: DashboardFlow) => comparisonReady && !missingRates[flow].length
         && !(flow === "income" ? referenceRates?.incomeMissingRates.length : referenceRates?.expenseMissingRates.length);
     const result = summary.result;
@@ -152,17 +162,16 @@ function OverviewResults({ data, range, comparing }: {
                 </details>
             );
         };
-        return {
-            renderChange,
-            getLabel,
-            disclosures: <>
-                {disclosure(changes.filter(({ referenceOnly }) => referenceOnly),
-                    flow === "income" ? "noCurrentCategoryIncome" : "noCurrentCategorySpending")}
-                {missingRates[flow].length > 0 && disclosure(changes.filter(({ referenceOnly }) => !referenceOnly),
-                    "unavailableDistributionChanges")}
-            </>,
-        };
+        const previousOnly = disclosure(changes.filter(({ referenceOnly }) => referenceOnly),
+            flow === "income" ? "noCurrentCategoryIncome" : "noCurrentCategorySpending");
+        const unavailable = missingRates[flow].length > 0 && disclosure(changes.filter(({ referenceOnly }) => !referenceOnly),
+            flow === "income" ? "unavailableIncomeDistributionChanges" : "unavailableExpenseDistributionChanges");
+        return { comparison: { renderChange }, previousOnly, unavailable };
     };
+    const expenseComparison = categoryComparison("expense");
+    const incomeComparison = categoryComparison("income");
+    const hasDisclosures = expenseComparison?.previousOnly || expenseComparison?.unavailable
+        || incomeComparison?.previousOnly || incomeComparison?.unavailable;
 
     const selectCategory = (flow: DashboardFlow, slice: DashboardCategorySlice) => {
         if (slice.id == null) return;
@@ -172,47 +181,51 @@ function OverviewResults({ data, range, comparing }: {
         }
         navigate(`/transactions${buildTransactionFilterSearch({
             ...transactionsDefaultFilter,
-            range: getOverviewTransactionRange(range),
+            range: getOverviewTransactionRange(displayedRange),
             categoryIds: slice.categoryIds,
             type: flow,
         })}`);
     };
-    const distributionProps = (flow: DashboardFlow) => ({
-        baseCurrency: currency,
-        categoryMode: mode,
-        slices: primary.visible?.[flow] ?? [],
-        parentName: categories.find((category) => category.id === parents[flow])?.name,
-        scopeKey: data.scopeKey,
-        pending: false,
-        error: false,
-        missingRates: missingRates[flow],
-        unavailable: () => <div className="visual-dashboard-state" role="status">{reportLabel("distributionUnavailable")}</div>,
-        onReturnToParents: () => setParents((current) => ({ ...current, [flow]: undefined })),
-        onSelectCategory: (slice: DashboardCategorySlice) => selectCategory(flow, slice),
-        period: {
-            total: totals[flow],
-            totalLabel: reportLabel(flow === "income" ? "periodIncome" : "periodExpenses"),
-            emptyLabel: reportLabel(flow === "income" ? "emptyIncome" : "emptyExpenses"),
-            comparison: categoryComparison(flow),
-        },
-    });
+    const distributionProps = (flow: DashboardFlow, comparison: ReturnType<typeof categoryComparison>) => {
+        const slices = primary.visible?.[flow] ?? [];
+        const labels = new Map<string, number>();
+        for (const { label } of slices.flatMap((slice) => slice.members ?? [slice])) {
+            labels.set(label, (labels.get(label) ?? 0) + 1);
+        }
+        return {
+            baseCurrency: currency,
+            categoryMode: mode,
+            slices,
+            parentName: categories.find((category) => category.id === parents[flow])?.name,
+            scopeKey: data.scopeKey,
+            pending: false,
+            error: false,
+            missingRates: missingRates[flow],
+            unavailable: () => <div className="visual-dashboard-state" role="status">{reportLabel("distributionUnavailable")}</div>,
+            onReturnToParents: () => setParents((current) => ({ ...current, [flow]: undefined })),
+            onSelectCategory: (slice: DashboardCategorySlice) => selectCategory(flow, slice),
+            period: {
+                total: totals[flow],
+                totalLabel: reportLabel(flow === "income" ? "periodIncome" : "periodExpenses"),
+                emptyLabel: reportLabel(flow === "income" ? "emptyIncome" : "emptyExpenses"),
+                getLabel: ({ id, label }: DashboardCategorySlice) => {
+                    if (id == null || (labels.get(label) ?? 0) < 2) return label;
+                    return `${label} (${categories.find((category) => category.id === id)?.key || id})`;
+                },
+                comparison: comparison?.comparison,
+            },
+        };
+    };
 
     return (
         <>
             {missing.length > 0 && <Alert
                 type="warning" showIcon
                 message={t("dashboard.visual.ratesMissing", { currencies: missing.join(", ") })}
-                action={<InExButton kind="ghost" size="sm" onClick={data.retryRates}>{t("reports.retry")}</InExButton>}
-            />}
-            {reference?.error && <Alert type="warning" showIcon message={reportLabel("comparisonError")}
-                action={<InExButton kind="ghost" size="sm" onClick={reference.retry}>{t("reports.retry")}</InExButton>} />}
-            {reference && !reference.pending && !reference.error && referenceMissing.length > 0 && <Alert
-                type="warning" showIcon
-                message={t("reports.overview.comparisonRatesMissing", { currencies: referenceMissing.join(", ") })}
-                action={<InExButton kind="ghost" size="sm" onClick={reference.retryRates}>{t("reports.retry")}</InExButton>}
+                action={<InExButton kind="ghost" size="sm" disabled={Boolean(retained)} onClick={data.retryRates}>{t("reports.retry")}</InExButton>}
             />}
             <section className="report-summary" aria-label={reportLabel("summary")}>
-                <ReportSummaryMetrics metrics={[
+                <ReportSummaryMetrics reserveDetails metrics={[
                     ...flows.map((flow) => ({
                         key: flow,
                         label: reportLabel(flow === "income" ? "income" : "expenses"),
@@ -227,14 +240,27 @@ function OverviewResults({ data, range, comparing }: {
                 ]} />
             </section>
             <div className="overview-distributions">
-                <ExpenseDistribution {...distributionProps("expense")} categoryModeLabel={reportLabel("categoryMode")} onCategoryModeChange={(next) => {
+                <ExpenseDistribution {...distributionProps("expense", expenseComparison)} categoryModeLabel={reportLabel("categoryMode")} onCategoryModeChange={(next) => {
                     setMode(next);
                     setParents({});
                 }} />
-                <IncomeDistribution {...distributionProps("income")} variant="compact" canDrill={(slice) => (
+                <IncomeDistribution {...distributionProps("income", incomeComparison)} variant="compact" canDrill={(slice) => (
                     mode === "parent" && parents.income == null && categories.some((category) => category.parentId === slice.id)
                 )} />
             </div>
+            {hasDisclosures && <div className="report-panel overview-comparison-details">
+                {expenseComparison?.previousOnly}
+                {expenseComparison?.unavailable}
+                {incomeComparison?.previousOnly}
+                {incomeComparison?.unavailable}
+            </div>}
+            {reference?.error && <Alert type="warning" showIcon message={reportLabel("comparisonError")}
+                action={<InExButton kind="ghost" size="sm" onClick={reference.retry}>{t("reports.retry")}</InExButton>} />}
+            {reference && !reference.pending && !reference.error && referenceMissing.length > 0 && <Alert
+                type="warning" showIcon
+                message={t("reports.overview.comparisonRatesMissing", { currencies: referenceMissing.join(", ") })}
+                action={<InExButton kind="ghost" size="sm" onClick={reference.retryRates}>{t("reports.retry")}</InExButton>}
+            />}
         </>
     );
 }

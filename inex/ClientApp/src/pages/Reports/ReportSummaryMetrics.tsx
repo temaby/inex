@@ -10,7 +10,10 @@ interface SummaryMetric {
     detail?: ReactNode;
 }
 
-export default function ReportSummaryMetrics({ metrics }: { metrics: SummaryMetric[] }) {
+export default function ReportSummaryMetrics({ metrics, reserveDetails }: {
+    metrics: SummaryMetric[];
+    reserveDetails?: boolean;
+}) {
     return (
         <dl className="report-summary__metrics" style={{ "--metric-count": metrics.length } as CSSProperties}>
             {metrics.map(({ key, label, value, highlight, tone, amountWidth, detail }) => (
@@ -22,7 +25,7 @@ export default function ReportSummaryMetrics({ metrics }: { metrics: SummaryMetr
                     >
                         {value}
                     </dd>
-                    {detail != null && <dd className="report-summary__detail">{detail}</dd>}
+                    {(detail != null || reserveDetails) && <dd className="report-summary__detail" aria-hidden={detail == null || undefined}>{detail}</dd>}
                 </div>
             ))}
         </dl>

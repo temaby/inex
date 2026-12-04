@@ -83,7 +83,7 @@ const states = [
     name: "overview-comparison-elapsed-390",
     screenshot: "overview-comparison-elapsed-390.png",
     viewport: { width: 390, height: defaultViewportHeight },
-    scenario: "populated",
+    scenario: "overview-elapsed",
     routePath: overviewRoute,
     fixedNow: "2026-04-20T12:00:00.000Z",
     interaction: "compare-overview-periods",
@@ -345,6 +345,7 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
       if (url.pathname === "/api/transactions" && method === "GET") {
         const startDate = url.searchParams.get("startDate");
         const endDate = url.searchParams.get("endDate");
+        if (scenario === "overview-elapsed" && endDate === "2026-04-20T23:59:59") await wait(400);
         const transactions = scenario === "overview-dense" ? fixture.reportsVisualFixtureDenseOverviewTransactions
           : scenario === "overview-reference-only" ? fixture.reportsVisualFixtureReferenceOnlyTransactions
           : url.searchParams.get("linkedUserId") === "2"
@@ -425,7 +426,7 @@ function selectedMonthIndex(state) {
 }
 
 const overviewHeaderGeometry = `(() => {
-  const selectors = ['.inex-page-head__title', '.inex-page-head__right button', '.overview-period__preset',
+  const selectors = ['.inex-page-head__frame', '.inex-page-head__title', '.inex-page-head__right button', '.overview-period__preset',
     '.overview-period__range', '.overview-period__compare'];
   return selectors.map((selector) => {
     const { left, top, width, height } = document.querySelector(selector).getBoundingClientRect();
@@ -433,22 +434,73 @@ const overviewHeaderGeometry = `(() => {
   });
 })()`;
 
+const overviewChartSelector = '.overview-distributions .recharts-wrapper, [data-qa="visual-income-stack"]';
+const overviewPrimaryGeometry = `(() => {
+  const selectors = ['.report-summary__metrics > div', '.report-summary dt',
+    '.report-summary dd:not(.report-summary__detail)', '.overview-distributions > section',
+    ${JSON.stringify(overviewChartSelector)}, '.visual-dashboard-donut__center',
+    '.overview-distributions .visual-dashboard-legend__name', '.overview-distributions .visual-dashboard-legend__percentage',
+    '.overview-distributions .visual-dashboard-legend__amount', '.overview-distributions .visual-dashboard-legend__members button'];
+  const rect = ({ left, top, width, height }) => [left, top, width, height];
+  return Object.fromEntries(selectors.map((selector) => [selector, [...document.querySelectorAll(selector)].map((element) => {
+    if (!element.matches('dt, dd, .visual-dashboard-legend__name, .visual-dashboard-legend__percentage, .visual-dashboard-legend__amount')) {
+      return rect(element.getBoundingClientRect());
+    }
+    const text = document.createRange();
+    text.selectNodeContents(element);
+    return rect(text.getBoundingClientRect());
+  })]));
+})()`;
+
 async function applyInteraction(client, state) {
   if (state.interaction === "compare-overview-periods") {
     await evaluate(client, "document.fonts.ready.then(() => true)", true);
+    if (await evaluate(client, "Boolean(document.querySelector('.visual-dashboard-donut'))")) {
+      await waitFor(client, "Boolean(document.querySelector('.overview-distributions .recharts-sector'))");
+    }
+    if (state.scenario === "overview-dense") {
+      await evaluate(client, `document.querySelector('.visual-dashboard-expenses [data-category-key="other"]').click()`);
+      await waitFor(client, "Boolean(document.querySelector('.visual-dashboard-legend__members button'))");
+    }
+    const elapsed = state.name === "overview-comparison-elapsed-390";
+    const failures = new Set();
+    state.overviewToggleFailures = failures;
     const original = JSON.stringify(await evaluate(client, overviewHeaderGeometry));
+    const originalPrimary = await evaluate(client, overviewPrimaryGeometry);
+    await evaluate(client, `void (window.overviewCharts = [...document.querySelectorAll(${JSON.stringify(overviewChartSelector)})])`);
+    const assertPrimaryGeometry = async () => {
+      const current = await evaluate(client, overviewPrimaryGeometry);
+      for (const [selector, before] of Object.entries(originalPrimary)) {
+        const after = current[selector];
+        const changed = before.findIndex((rect, index) => JSON.stringify(rect) !== JSON.stringify(after[index]));
+        if (changed >= 0) {
+          failures.add(`comparison moved ${selector} (${JSON.stringify(before[changed])} → ${JSON.stringify(after[changed])})`);
+        } else if (after.length !== before.length) {
+          failures.add(`comparison changed the number of ${selector} elements`);
+        }
+      }
+    };
     const comparisonReady = state.name === "overview-comparison-long-russian-360"
-      ? "Boolean(document.querySelector('.overview-period__dates:not(:empty)'))"
+      ? "document.querySelector('.overview-comparison-status').textContent === 'Сравнение периодов обновлено'"
       : "document.querySelectorAll('.financial-overview .report-summary__detail [data-tone]').length === 3";
     const toggle = async (enabled) => {
       await evaluate(client, "document.querySelector('.overview-period__compare input').click()");
+      if (enabled && elapsed) {
+        await waitFor(client, "document.querySelector('.financial-overview').getAttribute('aria-busy') === 'true'");
+        await assertPrimaryGeometry();
+      }
       await waitFor(client, enabled ? comparisonReady
         : "document.querySelector('.overview-period__dates:empty') && Boolean(document.querySelector('.report-summary'))");
       const current = JSON.stringify(await evaluate(client, overviewHeaderGeometry));
-      if (current !== original) throw new Error(`${state.name}: header geometry changed when toggling comparison (${original} → ${current})`);
+      if (current !== original) failures.add("header geometry changed when toggling comparison");
+      if (!await evaluate(client, "window.overviewCharts.every((chart) => chart.isConnected)")) {
+        failures.add("toggling comparison remounted a chart");
+      }
+      // The elapsed preset can legitimately change primary amounts and category membership.
+      if (!elapsed) await assertPrimaryGeometry();
     };
     await toggle(true);
-    if (state.name !== "overview-comparison-elapsed-390") {
+    if (!elapsed) {
       await toggle(false);
       await toggle(true);
     }
@@ -457,6 +509,7 @@ async function applyInteraction(client, state) {
       const closed = await evaluate(client, `[...${disclosures}].map((detail) => !detail.open && detail.querySelector('summary').textContent.endsWith('(1)'))`);
       if (closed.length !== 2 || closed.some((value) => !value)) throw new Error("Expected two collapsed disclosures with one category each");
       await evaluate(client, `${disclosures}[0].querySelector('summary').click()`);
+      await assertPrimaryGeometry();
     }
     return;
   }
@@ -748,7 +801,7 @@ async function collectMetrics(client, state, apiRequestCount) {
         && comparisonDates.scrollWidth <= comparisonDates.clientWidth + 1
         && comparisonDates.getBoundingClientRect().top >= Math.max(navRect.bottom, ...controlRects.map(({ bottom }) => bottom))
         && Math.abs(comparisonDates.getBoundingClientRect().left - preset.left) <= 1,
-      comparisonDeltas: [...document.querySelectorAll('.financial-overview .report-summary__detail')].map((value) => ({
+      comparisonDeltas: [...document.querySelectorAll('.financial-overview .report-summary__detail:not(:empty)')].map((value) => ({
         text: value.textContent.replace(/\\s+/g, ' ').trim(),
         tone: value.querySelector('[data-tone]')?.dataset.tone,
         fits: value.scrollWidth <= value.clientWidth + 1,
@@ -981,7 +1034,7 @@ async function collectMetrics(client, state, apiRequestCount) {
     timezoneId,
     interaction: state.interaction ?? null,
     ...metrics,
-    ...(overview ? { overview } : {}),
+    ...(overview ? { overview, overviewToggleFailures: [...(state.overviewToggleFailures ?? [])] } : {}),
   };
 }
 
@@ -1005,7 +1058,7 @@ function runState(args) {
 }
 
 function collectOverviewFailures(state) {
-  const failures = [];
+  const failures = (state.overviewToggleFailures ?? []).map((failure) => `${state.name}: ${failure}`);
   const { overview } = state;
   const check = (condition, message) => { if (!condition) failures.push(state.name + ": " + message); };
   check(overview?.hasOverviewTitle && !overview.accountBalancesVisible, "missing title or the report displays present-day balances");
@@ -1080,13 +1133,13 @@ function collectOverviewFailures(state) {
       ? overview.comparisonDates === expectedComparisonDates : expectedComparisonDates.test(overview.comparisonDates)),
     "comparison dates are incorrect or outside their row: " + overview.comparisonDates);
     const referenceOnly = state.scenario === "overview-reference-only";
-    const expectedDeltas = isDense ? ["↑10,000.00 USD", "↑123,457,150.00 USD", "↓123,447,150.00 USD"]
+    const expectedDeltas = isDense ? ["↑10,000.00 USD", "↓1,009,876,542,749.00 USD", "↑1,009,876,552,749.00 USD"]
       : referenceOnly ? ["↑2,894.00 USD", "↑1,981.50 USD", "↑912.50 USD"]
       : isElapsed ? ["↑2,470.25 USD", "↑2,011.50 USD", "↑458.75 USD"]
       : isRussian ? ["↑2 919,00 USD", "↑2 031,50 USD", "↑887,50 USD"]
       : ["↑2,919.00 USD", "↑2,031.50 USD", "↑887.50 USD"];
     check(overview.comparisonDeltas.map(({ text }) => text).join() === expectedDeltas.join()
-      && overview.comparisonDeltas.map(({ tone }) => tone).join() === `income,expense,${isDense ? "expense" : "income"}`
+      && overview.comparisonDeltas.map(({ tone }) => tone).join() === (isDense ? "income,income,income" : "income,expense,income")
       && overview.comparisonDeltas.every(({ fits }) => fits), "incorrect or overflowing comparison metrics");
     check(overview.categoryChangeCount === overview.amountCount, "a category row is missing its comparison");
     check(referenceOnly ? overview.disclosures.length === 2 && overview.disclosures[0].open && !overview.disclosures[1].open

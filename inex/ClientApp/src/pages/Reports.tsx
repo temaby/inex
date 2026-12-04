@@ -83,8 +83,8 @@ const Reports = () => {
     const searchParams = new URLSearchParams(location.search);
     const now = dayjs();
     const overviewPeriod = isOverview ? readOverviewPeriod(searchParams, now) : undefined;
-    const overviewComparison = overviewPeriod && compareOverview
-        ? getOverviewComparisonPeriod(overviewPeriod, now) : undefined;
+    const overviewComparisonPeriod = overviewPeriod && getOverviewComparisonPeriod(overviewPeriod, now);
+    const overviewComparison = compareOverview ? overviewComparisonPeriod : undefined;
     const interval = searchParams.get("interval");
     const reportMonth = useMemo(() => {
         const requestedMonth = interval ? dayjs(interval, dateFormat) : null;
@@ -224,10 +224,11 @@ const Reports = () => {
                 {t("reports.monthlyPdfExport")}
             </InExButton>
         </div>
-    ) : overviewPeriod ? (
+    ) : overviewPeriod && overviewComparisonPeriod ? (
         <FinancialOverviewPeriodControls
             period={overviewPeriod}
-            comparison={overviewComparison}
+            comparison={overviewComparisonPeriod}
+            comparing={compareOverview}
             onCompareChange={setCompareOverview}
             navigation={allReportsButton}
         />

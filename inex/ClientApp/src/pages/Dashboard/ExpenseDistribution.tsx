@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 
 import { InExButton, Num, SegmentedControl } from "../../components/primitives";
-import type { CategoryDistributionProps } from "./category-distribution";
+import { getDistributionCategoryKeys, type CategoryDistributionProps } from "./category-distribution";
 import type { DashboardCategoryMode, DashboardCategorySlice } from "./dashboard-utils";
 import { dashboardFractionDigits } from "./dashboard-money";
 import "./visual-dashboard.css";
@@ -23,8 +23,9 @@ export const ExpenseDistribution = ({
     const { t, i18n } = useTranslation();
     const titleId = useId();
     const comparison = period?.comparison;
+    const categoryKeys = period ? getDistributionCategoryKeys(slices) : slices;
     const changeId = (slice: DashboardCategorySlice) => `${titleId}-change-${slice.key}`;
-    const legendLabel = (slice: DashboardCategorySlice) => comparison?.getLabel(slice) ?? slice.label;
+    const legendLabel = (slice: DashboardCategorySlice) => period?.getLabel?.(slice) ?? slice.label;
     const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
     const [focusedCategory, setFocusedCategory] = useState<string | null>(null);
     const [otherExpanded, setOtherExpanded] = useState(false);
@@ -58,7 +59,7 @@ export const ExpenseDistribution = ({
         setHoveredCategory(null);
         setFocusedCategory(null);
         setOtherExpanded(false);
-    }, [categoryMode, parentName, slices, scopeKey]);
+    }, [categoryMode, parentName, categoryKeys, scopeKey]);
 
     useEffect(() => {
         if (parentName && !autoExpanded) expenseHeading.current?.focus();
@@ -191,7 +192,7 @@ export const ExpenseDistribution = ({
                                         <span className="visual-dashboard-legend__name">{legendLabel(slice)}</span>
                                         <strong className="visual-dashboard-legend__percentage">{percentage(slice.amount)}</strong>
                                         <span className="visual-dashboard-legend__amount"><Num currency={baseCurrency} currencySize="sm" fractionDigits={period ? "currency" : dashboardFractionDigits(slice.amount)} kind="neutral" locale={locale} value={slice.amount} /></span>
-                                        {comparison && <span className="visual-dashboard-legend__change">{comparison.renderChange(slice, changeId(slice))}</span>}
+                                        {period && <span className="visual-dashboard-legend__change">{comparison?.renderChange(slice, changeId(slice))}</span>}
                                     </button>
                                     {slice.isOther && otherExpanded && slice.members ? (
                                         <ol className="visual-dashboard-legend__members">
@@ -214,7 +215,7 @@ export const ExpenseDistribution = ({
                                                     >
                                                         <span>{legendLabel(member)}{period ? ` · ${percentage(member.amount)}` : null}</span>
                                                         <Num currency={baseCurrency} currencySize="sm" fractionDigits={period ? "currency" : 2} kind="neutral" locale={locale} value={member.amount} />
-                                                        {comparison && <span className="visual-dashboard-legend__change">{comparison.renderChange(member, changeId(member))}</span>}
+                                                        {period && <span className="visual-dashboard-legend__change">{comparison?.renderChange(member, changeId(member))}</span>}
                                                     </button>
                                                 </li>
                                             ))}
@@ -226,7 +227,6 @@ export const ExpenseDistribution = ({
                     </div>
                 )}
             </Spin>
-            {comparison?.disclosures}
         </section>
     );
 };
