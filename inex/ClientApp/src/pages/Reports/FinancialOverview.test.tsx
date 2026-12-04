@@ -273,7 +273,7 @@ describe("Financial Overview report", () => {
         expect(summary.getByLabelText("primitives.kindLabel.expense: 50.00 USD")).toBeVisible();
         expect(summary.getByLabelText("primitives.kindLabel.income: +160.25 USD")).toBeVisible();
         expect(container.querySelector('[data-qa="visual-flow-bar"], [data-qa="visual-income-total"]')).toBeNull();
-        expect(container.querySelector(".visual-dashboard-legend__change, .overview-category-disclosure")).toBeNull();
+        expect(container.querySelector(".visual-dashboard-legend__change:not(:empty), .overview-category-disclosure")).toBeNull();
         expect(requestedTransactions()[0].get("startDate")).toBe("2024-12-31T00:00:00");
         expect(requestedTransactions()[0].get("endDate")).toBe("2025-01-01T23:59:59");
 
@@ -437,26 +437,26 @@ describe("Financial Overview report", () => {
             .getByLabelText("reports.overview.increasedBy: 20.00 USD").closest("[data-tone]")).toHaveAttribute("data-tone", "expense");
         expect(within(income.getByRole("button", { name: /Salary 95\.2%/ }))
             .getByLabelText("reports.overview.decreasedBy: 29.75 USD").closest("[data-tone]")).toHaveAttribute("data-tone", "expense");
-        const noExpenses = expenses.getByText("reports.overview.noCurrentCategorySpending 1");
-        const noIncome = income.getByText("reports.overview.noCurrentCategoryIncome 1");
-        expect(expenses.getByText("Travel")).not.toBeVisible();
-        expect(income.getByText("Bonus")).not.toBeVisible();
+        const noExpenses = screen.getByText("reports.overview.noCurrentCategorySpending 1");
+        const noIncome = screen.getByText("reports.overview.noCurrentCategoryIncome 1");
+        expect(screen.getByText("Travel")).not.toBeVisible();
+        expect(screen.getByText("Bonus")).not.toBeVisible();
         await user.click(noExpenses);
         await user.click(noIncome);
-        expect(expenses.getByLabelText("reports.overview.decreasedBy: 40.00 USD")).toBeVisible();
-        expect(income.getByLabelText("reports.overview.decreasedBy: 5.00 USD")).toBeVisible();
+        expect(screen.getByLabelText("reports.overview.decreasedBy: 40.00 USD")).toBeVisible();
+        expect(screen.getByLabelText("reports.overview.decreasedBy: 5.00 USD")).toBeVisible();
         await user.click(living);
         const groceries = expenses.getByRole("button", { name: /Groceries 60% \$30\.00/ });
         expect(within(groceries).getByLabelText("reports.overview.decreasedBy: 30.00 USD")).toBeVisible();
-        expect(expenses.queryByText("Travel")).not.toBeInTheDocument();
+        expect(screen.queryByText("Travel")).not.toBeInTheDocument();
         await user.click(expenses.getByText("dashboard.visual.subcategories"));
         expect(expenses.getByRole("button", { name: /Living \/ Groceries 60%/ })).toBeVisible();
-        expect(expenses.getByText("Travel")).not.toBeVisible();
+        expect(screen.getByText("Travel")).not.toBeVisible();
         expect(requestedTransactions()).toHaveLength(2);
 
         await user.click(compare);
         expect(screen.queryByText(/reports\.overview\.comparisonRange/)).not.toBeInTheDocument();
-        expect(expenses.queryByText(/reports\.overview\.noCurrentCategorySpending/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/reports\.overview\.noCurrentCategorySpending/)).not.toBeInTheDocument();
         expect(expenses.queryByLabelText(/reports\.overview\.decreasedBy/)).not.toBeInTheDocument();
         await user.click(compare);
         expect(await summaryRegion().findByLabelText("reports.overview.decreasedBy: 50.00 USD")).toBeVisible();
@@ -538,26 +538,72 @@ describe("Financial Overview report", () => {
         await screen.findByText("reports.overview.emptyIncome");
         await user.click(screen.getByRole("checkbox", { name: compareLabel }));
         expect(await summaryRegion().findAllByText("reports.overview.comparisonUnchanged")).toHaveLength(3);
-        expect(expenseDistribution().queryByText(/noCurrentCategorySpending/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/noCurrentCategorySpending/)).not.toBeInTheDocument();
     });
 
     it("keeps category changes accessible when current exchange rates prevent drawing the distribution", async () => {
         const user = userEvent.setup();
         getTransactions = (params) => params.get("startDate") === "2024-12-30T00:00:00"
-            ? transactionsResponse([transaction(11, -20), transaction(12, -9), transaction(13, -7)])
-            : transactionsResponse([transaction(11, -10, "EUR"), transaction(12, -5)]);
+            ? transactionsResponse([transaction(11, -20), transaction(12, -9), transaction(13, -7), transaction(20, 120)])
+            : transactionsResponse([transaction(11, -10, "EUR"), transaction(12, -5), transaction(20, 100, "EUR")]);
         renderReports("/reports/overview?start=2024-12-31&end=2024-12-31");
-        await screen.findByText("reports.overview.distributionUnavailable");
+        await within(await screen.findByRole("region", { name: "dashboard.visual.expensesTitle" }))
+            .findByText("reports.overview.distributionUnavailable");
         await user.click(screen.getByRole("checkbox", { name: compareLabel }));
-        const expenses = expenseDistribution();
-        const missingDistribution = await expenses.findByText("reports.overview.unavailableDistributionChanges 2");
-        expect(expenses.getByText("Living")).not.toBeVisible();
+        const missingDistribution = await screen.findByText("reports.overview.unavailableExpenseDistributionChanges 2");
+        const incomeDisclosure = screen.getByText("reports.overview.unavailableIncomeDistributionChanges 1");
+        expect(screen.getByText("Living")).not.toBeVisible();
         await user.click(missingDistribution);
-        expect(expenses.getByLabelText("reports.overview.comparisonUnavailable")).toBeVisible();
-        expect(expenses.getByLabelText("reports.overview.decreasedBy: 4.00 USD")).toBeVisible();
-        const previousOnly = expenses.getByText("reports.overview.noCurrentCategorySpending 1");
+        expect(incomeDisclosure.closest("details")).not.toHaveAttribute("open");
+        expect(within(missingDistribution.closest("details")!).getByLabelText("reports.overview.comparisonUnavailable")).toBeVisible();
+        expect(screen.getByLabelText("reports.overview.decreasedBy: 4.00 USD")).toBeVisible();
+        const previousOnly = screen.getByText("reports.overview.noCurrentCategorySpending 1");
         await user.click(previousOnly);
-        expect(expenses.getByLabelText("reports.overview.decreasedBy: 7.00 USD")).toBeVisible();
+        expect(screen.getByLabelText("reports.overview.decreasedBy: 7.00 USD")).toBeVisible();
+    });
+
+    it("keeps the mounted chart and expanded categories through a fast elapsed-period toggle", async () => {
+        vi.setSystemTime(new Date(2024, 11, 15, 12));
+        try {
+            const user = userEvent.setup();
+            const response = transactionsResponse([
+                transaction(20, 100), transaction(21, 80), transaction(10, 60), transaction(12, 40), transaction(13, 20),
+                transaction(11, -25),
+            ].map((row) => ({ ...row, created: "2024-12-10T12:00:00" })));
+            let finishElapsed: ((value: typeof response) => void) | undefined;
+            let finishFull: ((value: typeof response) => void) | undefined;
+            let fullReads = 0;
+            getTransactions = (params) => {
+                const end = params.get("endDate");
+                if (end === "2024-12-15T23:59:59") return new Promise((resolve) => { finishElapsed = resolve; });
+                if (end !== "2024-12-31T23:59:59") return transactionsResponse([]);
+                if (fullReads++ === 0) return response;
+                return new Promise((resolve) => { finishFull = resolve; });
+            };
+            const { container } = renderReports();
+            const other = await screen.findByRole("button", { name: /dashboard\.categories\.other/ });
+            await user.click(other);
+            const chart = container.querySelector(".recharts-wrapper");
+            expect(chart).toBeInTheDocument();
+            const compare = screen.getByRole("checkbox", { name: compareLabel });
+            await user.click(compare);
+            await waitFor(() => expect(finishElapsed).toBeDefined());
+            await user.click(compare);
+            await waitFor(() => expect(finishFull).toBeDefined());
+            expect(chart).toBeInTheDocument();
+            expect(other).toBeInTheDocument();
+            expect(other).toHaveAttribute("aria-expanded", "true");
+            await act(async () => { finishFull?.(response); });
+
+            await user.click(compare);
+            await act(async () => { finishElapsed?.(response); });
+            expect(await screen.findByText("reports.overview.comparisonReady")).toBeVisible();
+            expect(chart).toBeInTheDocument();
+            expect(other).toBeInTheDocument();
+            expect(other).toHaveAttribute("aria-expanded", "true");
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("keeps comparison enabled when changing periods and ignores the earlier reference response", async () => {

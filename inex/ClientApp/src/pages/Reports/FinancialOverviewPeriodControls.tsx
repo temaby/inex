@@ -12,10 +12,11 @@ import "./financial-overview.css";
 const selectablePresets = [...overviewPresets, "custom"] as const;
 
 export default function FinancialOverviewPeriodControls({
-    period: { preset, range }, comparison, onCompareChange, navigation,
+    period: { preset, range }, comparison, comparing, onCompareChange, navigation,
 }: {
     period: OverviewPeriod;
-    comparison?: OverviewComparisonPeriod;
+    comparison: OverviewComparisonPeriod;
+    comparing: boolean;
     onCompareChange: (enabled: boolean) => void;
     navigation: ReactNode;
 }) {
@@ -24,16 +25,12 @@ export default function FinancialOverviewPeriodControls({
     const [calendarOpen, setCalendarOpen] = useState(false);
     const picker = useRef<ElementRef<typeof DatePicker.RangePicker>>(null);
     const id = useId();
-    let comparisonDescription: string | undefined;
-    if (comparison?.reference) {
-        comparisonDescription = t("reports.overview.comparisonRange", {
+    const comparisonDescription = comparison.reference
+        ? t("reports.overview.comparisonRange", {
             reference: formatOverviewComparisonRange(
                 comparison.reference, i18n.language, (year) => t("reports.overview.comparisonYear", { year }),
             ),
-        });
-    } else if (comparison) {
-        comparisonDescription = t("reports.overview.referenceRangeUnavailable");
-    }
+        }) : t("reports.overview.referenceRangeUnavailable");
 
     return (
         <div className="overview-header-actions">
@@ -68,7 +65,7 @@ export default function FinancialOverviewPeriodControls({
                     open={calendarOpen}
                     placeholder={[t("reports.overview.startDate"), t("reports.overview.endDate")]}
                     ref={picker}
-                    value={comparison?.primary ?? range}
+                    value={comparing ? comparison.primary : range}
                     onOpenChange={setCalendarOpen}
                     onChange={(dates) => {
                         const [start, end] = dates ?? [];
@@ -76,13 +73,15 @@ export default function FinancialOverviewPeriodControls({
                         setParams({ start: start.format(overviewDateFormat), end: end.format(overviewDateFormat) });
                     }}
                 />
-                <Checkbox className="overview-period__compare" checked={Boolean(comparison)}
+                <Checkbox className="overview-period__compare" checked={comparing}
                     onChange={(event) => onCompareChange(event.target.checked)}>
                     {t("reports.overview.compare")}
                 </Checkbox>
             </div>
             <div className="overview-header-actions__navigation">{navigation}</div>
-            <div className="overview-period__dates" role="status">{comparisonDescription}</div>
+            <div className="overview-period__dates" data-description={comparisonDescription} role="status">
+                {comparing && <span>{comparisonDescription}</span>}
+            </div>
         </div>
     );
 }

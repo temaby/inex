@@ -226,10 +226,13 @@ export const reportsVisualFixtureDenseOverviewTransactions: TransactionResponse[
   [401, -123456789.99], [402, -10.01], [403, -20], [404, -30], [405, -40],
   [406, -50], [407, -60], [408, -70], [412, -80],
   [408, 9580], [410, 200], [411, 100], [404, 60], [401, 40], [407, 19.99], [412, 0.01],
-] as const).map(([categoryId, amount], index) => ({
+] as const).map<TransactionResponse>(([categoryId, amount], index) => ({
   id: index + 2001, categoryId, amount, created: "2026-04-15T12:00:00", accountCurrency: "USD", accountId: 101,
   comment: null, tags: [], refs: [],
-}));
+})).concat(Array.from({ length: 101 }, (_, index) => ({
+  id: index + 3001, categoryId: 401, amount: -9_999_999_999, created: "2026-03-15T12:00:00", accountCurrency: "USD", accountId: 101,
+  comment: null, tags: [], refs: [],
+})));
 
 export const reportsVisualFixtureCategoryReport: CategoryReportResponse = {
   data: [

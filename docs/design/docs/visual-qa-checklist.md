@@ -385,3 +385,11 @@ Build/typecheck, lint and 51 focused editor/shared-field, creation and ledger te
 All 15 Chromium fixture states passed. Checks covered the pinned and hidden Favorite Accounts layouts at 1440, 1024, 390, and 360px, plus the pin preference, month navigation, search, pagination, drawers, and cached currency equivalents. The five primary toolbar controls had matching heights. No horizontal overflow, final-content navigation occlusion, or unhandled API requests were reported.
 
 The captures show the unsigned expense total, signed ledger amounts, category and tag separation, and the localized scope for a filter without dates. [Pinned desktop](../../implementation/visual-qa/transactions-refinement/account-overview-pinned-desktop-1440.png) · [Russian mobile with favorites hidden](../../implementation/visual-qa/transactions-refinement/journal-localized-360.png) · [Russian mobile with all active dates](../../implementation/visual-qa/transactions-refinement/journal-all-dates-360.png)
+
+## 2026-12-04 - Financial Overview comparison layout
+
+All 76 Reports browser fixtures passed. The Financial Overview checks measure the header, summary cards, chart bounds, and category text before and after toggling comparison at widths from 360px to 1920px. They cover expanded Other rows, a trillion-dollar delta, and a cross-year comparison label in Russian. Previous-period-only rows expand below both distributions. The elapsed-period check verifies that the primary report stays in place while the new range loads. The fixture harness intercepts all API requests.
+
+- 1440px desktop with [comparison off](../../implementation/visual-qa/financial-overview-toggle/overview-1440.png) and [comparison on](../../implementation/visual-qa/financial-overview-toggle/overview-comparison-1440.png).
+- 390px mobile with [comparison off](../../implementation/visual-qa/financial-overview-toggle/overview-390.png) and [comparison on](../../implementation/visual-qa/financial-overview-toggle/overview-comparison-390.png).
+- [Large comparison values and expanded Other at 360px](../../implementation/visual-qa/financial-overview-toggle/overview-dense-360.png) and [previous-period-only rows at 390px](../../implementation/visual-qa/financial-overview-toggle/overview-comparison-disclosures-390.png).
