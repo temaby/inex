@@ -11,9 +11,9 @@ const categories = [
     { id: 4, name: "Food" },
     { id: 5, name: "Food" },
     { id: 6, name: "Transfer", isSystem: true },
-    { id: 7, name: "Internal transfer", parentId: 6 },
+    { id: 7, name: "Internal transfer", isSystem: true, systemCode: "internal-transfer" },
 ];
-const current = [{ id: 3, value: -40 }, { id: 2, value: 5 }, { id: 4, value: -10 }, { id: 7, value: -100 }];
+const current = [{ id: 3, value: -40 }, { id: 2, value: 5 }, { id: 4, value: -10 }];
 const reference = [{ id: 2, value: -10 }, { id: 3, value: -20 }, { id: 2, value: 25 }, { id: 5, value: -8 }];
 
 describe("period financial calculations", () => {
@@ -24,6 +24,10 @@ describe("period financial calculations", () => {
         }), round);
         expect(summarize(current)).toEqual({ income: 5, expense: 50, result: -45 });
         expect(summarize(reference)).toEqual({ income: 25, expense: 38, result: -13 });
+        expect(summarize([...current, { id: 7, value: -100 }, { id: 7, value: 100 }]))
+            .toEqual({ income: 105, expense: 150, result: -45 });
+        expect(summarize([...reference, { id: 7, value: -10 }, { id: 7, value: 20 }]))
+            .toEqual({ income: 45, expense: 48, result: -3 });
         expect(summarize([])).toEqual({ income: 0, expense: 0, result: 0 });
     });
 

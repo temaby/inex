@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using inex.Data.Models;
 
 namespace inex.Services.Models.Records.Transaction;
 
@@ -42,6 +43,15 @@ public record TransactionInternalTransferBucket
     public decimal AmountReceived { get; init; }
     public decimal AmountSent { get; init; }
     public int RecordCount { get; init; }
+    public int ReceivedCount { get; init; }
+    public int SentCount { get; init; }
+}
+
+public record TransactionAnalyticalTypeCounts(int Income, int Expense);
+
+public record TransactionCategoryCashFlowBucket : TransactionCashFlowBucket
+{
+    public int CategoryId { get; init; }
 }
 
 public record TransactionSummaryScope
@@ -50,11 +60,15 @@ public record TransactionSummaryScope
     public TransactionTypeCounts TypeCounts { get; init; } = new();
     public TransactionSummaryPeriod? Period { get; init; }
     public IEnumerable<TransactionCashFlowBucket> CashFlowBuckets { get; init; } = new List<TransactionCashFlowBucket>();
+    public IEnumerable<TransactionCashFlowBucket>? AnalyticalCashFlowBuckets { get; init; }
+    public TransactionAnalyticalTypeCounts? AnalyticalTypeCounts { get; init; }
+    public IEnumerable<TransactionCategoryCashFlowBucket>? CategoryCashFlowBuckets { get; init; }
     public IEnumerable<TransactionInternalTransferBucket> InternalTransferBuckets { get; init; } = new List<TransactionInternalTransferBucket>();
 }
 
 public record TransactionSummaryResponse
 {
+    public InternalTransferAccountingMode InternalTransferAccountingMode { get; init; }
     public int TotalCount { get; init; }
     public TransactionTypeCounts TypeCounts { get; init; } = new();
     public TransactionTypeCounts ViewTypeCounts { get; init; } = new();

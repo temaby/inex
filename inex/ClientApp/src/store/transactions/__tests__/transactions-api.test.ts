@@ -8,6 +8,7 @@ import apiClient from "../../../utils/apiClient";
 import linkedAccountSlice, { linkedAccountActions } from "../../linkedAccount/linked-account-slice";
 import {
   transactionsApi,
+  invalidatePersonalTransactionAnalytics,
   refreshObservedInternalTransferPostings,
   normalizeTransactionFilterParams,
   type GetTransactionsArgs,
@@ -302,6 +303,66 @@ describe("transactionsApi", () => {
     expect(mockApiClient).toHaveBeenNthCalledWith(2, expect.objectContaining({
       url: "/transactions/summary?mode=active&type=expense&search=groceries",
     }));
+  });
+
+  it("keeps analytical direction and a report's cutoff identical for the list and summary", async () => {
+    const store = createTestStore();
+    mockApiClient.mockResolvedValue(axiosResponse(fixture));
+    const filter = {
+      ...emptyFilter,
+      analyticalFlow: "expense" as const,
+      activityMode: "all" as const,
+      accountIds: [9],
+      categoryIds: [7],
+      range: [dayjs("2026-06-01").unix(), dayjs("2026-06-30").endOf("day").unix()],
+      reportEndAtStartOfDay: true,
+      reportCurrency: "EUR",
+      reportOwnerId: 2,
+    };
+
+    await store.dispatch(transactionsApi.endpoints.getTransactions.initiate({ ...args, filter, linkedUserId: 2, sessionUserId: 1 }));
+    await store.dispatch(transactionsApi.endpoints.getTransactionsSummary.initiate({
+      filter, linkedUserId: 2, sessionUserId: 1, includeCategories: true,
+      referenceRange: [dayjs("2026-05-01").unix(), dayjs("2026-05-31").endOf("day").unix()],
+    }));
+
+    const calls = mockApiClient.mock.calls.map(([request]) => new URL((request as AxiosRequestConfig).url!, "https://example.test").searchParams);
+    for (const params of calls) {
+      expect(Object.fromEntries(params)).toMatchObject({
+        mode: "all", linkedUserId: "2", accountId: "9", categoryId: "7",
+        startDate: "2026-06-01T00:00:00", endDate: "2026-06-30T00:00:00", analyticalFlow: "expense",
+      });
+      expect(params.has("type")).toBe(false);
+      expect(params.has("reportCurrency")).toBe(false);
+    }
+    expect(Object.fromEntries(calls[1])).toMatchObject({
+      includeCategories: "true", referenceStartDate: "2026-05-01T00:00:00", referenceEndDate: "2026-05-31T23:59:59",
+    });
+  });
+
+  it("refreshes the owner's analytical journal entries and summary without invalidating physical lists or another owner", async () => {
+    const store = createTestStore();
+    mockApiClient.mockResolvedValue(axiosResponse(fixture));
+    const ownAnalytical = { ...args, sessionUserId: 1, filter: { ...emptyFilter, analyticalFlow: "income" as const } };
+    const ownSummary = { filter: emptyFilter, sessionUserId: 1 };
+    const physical = { ...args, sessionUserId: 1 };
+    const linkedSummary = { ...ownSummary, linkedUserId: 2 };
+
+    const subscriptions = [
+      store.dispatch(transactionsApi.endpoints.getTransactions.initiate(ownAnalytical)),
+      store.dispatch(transactionsApi.endpoints.getTransactionsSummary.initiate(ownSummary)),
+      store.dispatch(transactionsApi.endpoints.getTransactions.initiate(physical)),
+      store.dispatch(transactionsApi.endpoints.getTransactionsSummary.initiate(linkedSummary)),
+    ];
+    await Promise.all(subscriptions);
+    mockApiClient.mockClear();
+
+    invalidatePersonalTransactionAnalytics(store.dispatch, 1);
+
+    await waitFor(() => expect(mockApiClient).toHaveBeenCalledTimes(2));
+    expect(mockApiClient).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringContaining("analyticalFlow=income") }));
+    expect(mockApiClient).toHaveBeenCalledWith(expect.objectContaining({ url: "/transactions/summary?mode=active" }));
+    subscriptions.forEach(subscription => subscription.unsubscribe());
   });
 
   it("omits blank Search and the all Type from transaction query parameters", async () => {

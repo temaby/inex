@@ -1,3 +1,5 @@
+using inex.Data.Models;
+
 namespace inex.Services.Models.Records.Report;
 
 public record MonthlyFinancialReport
@@ -14,6 +16,7 @@ public record MonthlyFinancialReport
     public IReadOnlyList<MonthlyReportCategory> IncomeCategories { get; init; } = [];
     public IReadOnlyList<MonthlyReportCategory> ExpenseCategories { get; init; } = [];
     public IReadOnlyList<MonthlyReportExpense> LargestExpenses { get; init; } = [];
+    public InternalTransferAccountingMode InternalTransferAccountingMode { get; init; }
     public InternalTransferSummary InternalTransfers { get; init; } = new();
 }
 

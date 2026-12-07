@@ -12,6 +12,8 @@ public class AppUser : IdentityUser<int>
     /// <summary>BCP-47 language tag stored by the user, e.g. "en" or "ru". Null means browser default.</summary>
     public string? LanguageCode { get; set; }
 
+    public InternalTransferAccountingMode InternalTransferAccountingMode { get; set; }
+
     public Currency Currency { get; set; } = null!;
     public ICollection<Account> Accounts { get; } = new List<Account>();
     public ICollection<Category> Categories { get; } = new List<Category>();

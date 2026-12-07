@@ -208,6 +208,32 @@ public class ExchangeRateControllerTests : IClassFixture<InExWebApplicationFacto
         Assert.Empty(body.GetProperty("data").EnumerateArray());
     }
 
+    [Fact]
+    public async Task GetCached_ForCategoryReportIncludesItsHistoricalTemporaryRatesAndUsesRequestedCurrency()
+    {
+        var client = await _factory.CreateAuthenticatedClientAsync($"{Guid.NewGuid()}@example.com", $"user-{Guid.NewGuid():N}");
+        var date = new DateTime(2025, 3, 16);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<InExDbContext>();
+            db.Set<ExchangeRate>().Add(new ExchangeRate
+            {
+                FromCode = "EUR", ToCode = "USD", Rate = 1.08m, Created = date, IsTemporary = true
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var normal = await client.GetFromJsonAsync<JsonElement>(
+            "/api/exchange/rates/cached?startDate=2025-03-16&endDate=2025-03-16&currency=EUR");
+        var category = await client.GetFromJsonAsync<JsonElement>(
+            "/api/exchange/rates/cached?startDate=2025-03-16&endDate=2025-03-16&currency=EUR&ratePolicy=category");
+
+        Assert.Empty(normal.GetProperty("data").EnumerateArray());
+        var rate = Assert.Single(category.GetProperty("data").EnumerateArray());
+        Assert.Equal("EUR", rate.GetProperty("currencyFrom").GetString());
+        Assert.Equal(1.08m, rate.GetProperty("rate").GetDecimal());
+    }
+
     private sealed class RangeServiceStub : IExchangeRateService
     {
         public (int UserId, DateTime Start, DateTime End)? Request { get; private set; }
@@ -225,6 +251,10 @@ public class ExchangeRateControllerTests : IClassFixture<InExWebApplicationFacto
             => throw new InvalidOperationException("Single-date retrieval must not be used for ranges.");
 
         public Task<ListResponse<ExchangeRateResponse>> GetForDates(int userId, IReadOnlyCollection<(DateTime Date, string Currency)> requiredRates, string baseCurrency, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<ListResponse<ExchangeRateResponse>> GetCachedForCategoryReport(int userId, DateTime start, DateTime end,
+            string baseCurrency, CancellationToken ct = default)
             => throw new NotSupportedException();
 
         public Task<ListResponse<ExchangeRateResponse>> GetCached(int userId, DateTime start, DateTime end, string baseCurrency = "", CancellationToken ct = default)

@@ -1,4 +1,5 @@
 import { configureStore } from "@reduxjs/toolkit";
+import { setupListeners } from "@reduxjs/toolkit/query";
 
 import transactionsSlice from "./transactions/transactions-slice";
 import ratesSlice from "./rates/rates-slice";
@@ -40,6 +41,8 @@ const store = configureStore({
       reportApi.middleware,
     ),
 });
+
+setupListeners(store.dispatch);
 
 /**
  * Inferred from the store shape — no need to manually define this type.

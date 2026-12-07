@@ -29,6 +29,9 @@ export interface GetTransactionsArgs {
 export type GetTransactionsSummaryArgs = TransactionFilterParams | {
   filter: TransactionFilterParams;
   linkedUserId?: number | null;
+  sessionUserId?: number;
+  includeCategories?: boolean;
+  referenceRange?: number[];
 };
 
 export interface TransactionsPagedResult {
@@ -65,6 +68,10 @@ export interface TransactionCashFlowBucket {
   recordCount: number;
 }
 
+export interface TransactionCategoryCashFlowBucket extends TransactionCashFlowBucket {
+  categoryId: number;
+}
+
 export interface TransactionInternalTransferBucket {
   date: string;
   currency: string;
@@ -78,6 +85,9 @@ export interface TransactionSummaryScope {
   typeCounts: TransactionTypeCounts;
   period: TransactionSummaryPeriod | null;
   cashFlowBuckets: TransactionCashFlowBucket[];
+  analyticalCashFlowBuckets?: TransactionCashFlowBucket[];
+  analyticalTypeCounts?: { income: number; expense: number };
+  categoryCashFlowBuckets?: TransactionCategoryCashFlowBucket[];
   internalTransferBuckets?: TransactionInternalTransferBucket[];
 }
 
@@ -87,6 +97,7 @@ export interface TransactionSummaryResult {
   viewTypeCounts: TransactionTypeCounts;
   currencySummaries: TransactionCurrencySummary[];
   baseCurrency: string;
+  internalTransferAccountingMode?: 0 | 1;
   currentScope: TransactionSummaryScope;
   previousScope: TransactionSummaryScope | null;
 }
@@ -157,12 +168,20 @@ function appendTransactionFilters(
     params.set("startDate", formatTransactionFilterDateTime(normalizedFilter.range[0]));
   }
   if (normalizedFilter.range.length === 2 && normalizedFilter.range[1] > 0) {
-    params.set("endDate", formatTransactionFilterDateTime(normalizedFilter.range[1]));
+    const end = dayjs.unix(normalizedFilter.range[1]);
+    let endDate = formatTransactionFilterDateTime(normalizedFilter.range[1]);
+    if (normalizedFilter.reportEndAtStartOfDay) {
+      endDate = end.startOf("day").format("YYYY-MM-DDTHH:mm:ss");
+    } else if (normalizedFilter.ratePolicy === "history" && end.isSame(end.endOf("day"), "second")) {
+      endDate += ".9999999";
+    }
+    params.set("endDate", endDate);
   }
 
   if (normalizedFilter.type !== "all") {
     params.set("type", normalizedFilter.type);
   }
+  if (normalizedFilter.analyticalFlow) params.set("analyticalFlow", normalizedFilter.analyticalFlow);
 
   if (normalizedFilter.search) {
     params.set("search", normalizedFilter.search);
@@ -174,9 +193,10 @@ function buildTransactionFilterParams(
   linkedUserId?: number | null,
 ): URLSearchParams {
   const params = new URLSearchParams();
-  params.set("mode", "active");
+  params.set("mode", filter.activityMode ?? "active");
   if (linkedUserId != null) params.set("linkedUserId", String(linkedUserId));
   appendTransactionFilters(params, filter);
+  if (filter.reportEndAtStartOfDay) params.set("matchPreviousEndTime", "true");
   return params;
 }
 
@@ -187,7 +207,7 @@ function buildTransactionParams(
   linkedUserId?: number | null,
 ): URLSearchParams {
   const params = new URLSearchParams();
-  params.set("mode", "active");
+  params.set("mode", filter.activityMode ?? "active");
   params.set("pageSize", String(pageSize));
   params.set("page", String(page));
   if (linkedUserId != null) params.set("linkedUserId", String(linkedUserId));
@@ -197,9 +217,20 @@ function buildTransactionParams(
 
 function normalizeTransactionSummaryArgs(args: GetTransactionsSummaryArgs) {
   return "filter" in args
-    ? { filter: args.filter, linkedUserId: args.linkedUserId ?? null }
-    : { filter: args, linkedUserId: null };
+    ? {
+      filter: args.filter,
+      linkedUserId: args.linkedUserId ?? null,
+      sessionUserId: args.sessionUserId,
+      includeCategories: args.includeCategories === true,
+      referenceRange: normalizeTransactionFilter({ range: args.referenceRange }).range,
+    }
+    : { filter: args, linkedUserId: null, sessionUserId: undefined, includeCategories: false, referenceRange: [] };
 }
+
+const personalTransactionAnalyticsTag = (ownerId: number) => ({
+  type: "Transaction" as const,
+  id: `PERSONAL_ANALYTICS:${ownerId}`,
+});
 
 const invalidateTransactionDependents = async (
   queryFulfilled: Promise<unknown>,
@@ -265,7 +296,13 @@ export const transactionsApi = createApi({
       query: ({ pageSize, page, filter, linkedUserId }) => ({
         url: `/transactions?${buildTransactionParams(pageSize, page, filter, linkedUserId).toString()}`,
       }),
-      providesTags: [{ type: "Transaction", id: "LIST" }],
+      providesTags: (_, __, { filter, linkedUserId, sessionUserId }) => {
+        const ownerId = linkedUserId ?? sessionUserId;
+        return [
+          { type: "Transaction", id: "LIST" },
+          ...(filter.analyticalFlow && ownerId !== undefined ? [personalTransactionAnalyticsTag(ownerId)] : []),
+        ];
+      },
       serializeQueryArgs: ({ endpointName, queryArgs }) => typeof queryArgs === "object" && queryArgs !== null
         ? {
             endpointName,
@@ -279,19 +316,35 @@ export const transactionsApi = createApi({
     }),
     getTransactionsSummary: builder.query<TransactionSummaryResult, GetTransactionsSummaryArgs>({
       query: (args) => {
-        const { filter, linkedUserId } = normalizeTransactionSummaryArgs(args);
+        const { filter, linkedUserId, includeCategories, referenceRange } = normalizeTransactionSummaryArgs(args);
+        const params = buildTransactionFilterParams(filter, linkedUserId);
+        if (includeCategories) params.set("includeCategories", "true");
+        if (referenceRange.length === 2) {
+          params.set("referenceStartDate", formatTransactionFilterDateTime(referenceRange[0]));
+          params.set("referenceEndDate", formatTransactionFilterDateTime(referenceRange[1]));
+        }
         return {
-          url: `/transactions/summary?${buildTransactionFilterParams(filter, linkedUserId).toString()}`,
+          url: `/transactions/summary?${params.toString()}`,
         };
       },
-      providesTags: [{ type: "Transaction", id: "LIST" }],
+      providesTags: (_, __, args) => {
+        const { linkedUserId, sessionUserId } = normalizeTransactionSummaryArgs(args);
+        const ownerId = linkedUserId ?? sessionUserId;
+        return [
+          { type: "Transaction", id: "LIST" },
+          ...(ownerId !== undefined ? [personalTransactionAnalyticsTag(ownerId)] : []),
+        ];
+      },
       serializeQueryArgs: ({ endpointName, queryArgs }) => {
         if (typeof queryArgs !== "object" || queryArgs === null) return { endpointName };
-        const { filter, linkedUserId } = normalizeTransactionSummaryArgs(queryArgs);
+        const { filter, linkedUserId, sessionUserId, includeCategories, referenceRange } = normalizeTransactionSummaryArgs(queryArgs);
         return {
           endpointName,
           filter: normalizeTransactionFilterParams(filter),
           linkedUserId,
+          sessionUserId,
+          includeCategories,
+          referenceRange,
         };
       },
     }),
@@ -351,6 +404,9 @@ export const transactionsApi = createApi({
     }),
   }),
 });
+
+export const invalidatePersonalTransactionAnalytics = (dispatch: ThunkDispatch<unknown, unknown, AnyAction>, ownerId: number) =>
+  dispatch(transactionsApi.util.invalidateTags([personalTransactionAnalyticsTag(ownerId)]));
 
 export const {
   useGetCommentSuggestionsQuery,

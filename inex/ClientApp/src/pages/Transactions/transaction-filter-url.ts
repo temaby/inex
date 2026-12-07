@@ -95,6 +95,26 @@ export const parseTransactionFilterParam = (filter: string | null): TransactionF
             case "search":
                 parsedFilter.search = decodeFilterValue(values[0] || "").trim();
                 break;
+            case "analyticalFlow": {
+                const flow = decodeFilterValue(values[0] || "");
+                if (flow === "income" || flow === "expense" || flow === "cashflow") parsedFilter.analyticalFlow = flow;
+                break;
+            }
+            case "activityMode":
+                if (values[0] === "all") parsedFilter.activityMode = "all";
+                break;
+            case "reportCurrency":
+                parsedFilter.reportCurrency = decodeFilterValue(values[0] || "");
+                break;
+            case "ratePolicy":
+                if (values[0] === "category" || values[0] === "history") parsedFilter.ratePolicy = values[0];
+                break;
+            case "reportEndAtStartOfDay":
+                parsedFilter.reportEndAtStartOfDay = values[0] === "true";
+                break;
+            case "reportOwnerId":
+                parsedFilter.reportOwnerId = Number(values[0]);
+                break;
         }
     });
 
@@ -115,7 +135,12 @@ export const parseTransactionFilterParam = (filter: string | null): TransactionF
         normalizedFilter.refs.length > 0 ||
         normalizedFilter.range.length === 2 ||
         normalizedFilter.type !== "all" ||
-        normalizedFilter.search !== "";
+        normalizedFilter.search !== "" ||
+        normalizedFilter.analyticalFlow !== undefined ||
+        normalizedFilter.activityMode !== undefined ||
+        normalizedFilter.reportCurrency !== undefined ||
+        normalizedFilter.ratePolicy !== undefined ||
+        normalizedFilter.reportOwnerId !== undefined;
 
     return hasActiveFilter ? normalizedFilter : null;
 };
@@ -151,6 +176,13 @@ export const buildTransactionFilterSearch = (filter: TransactionFilter): string 
     if (normalizedFilter.search !== "") {
         filterValue += `search:${encodeFilterValue(normalizedFilter.search)};`;
     }
+
+    if (normalizedFilter.analyticalFlow) filterValue += `analyticalFlow:${normalizedFilter.analyticalFlow};`;
+    if (normalizedFilter.activityMode) filterValue += `activityMode:${normalizedFilter.activityMode};`;
+    if (normalizedFilter.reportCurrency) filterValue += `reportCurrency:${normalizedFilter.reportCurrency};`;
+    if (normalizedFilter.ratePolicy) filterValue += `ratePolicy:${normalizedFilter.ratePolicy};`;
+    if (normalizedFilter.reportEndAtStartOfDay) filterValue += "reportEndAtStartOfDay:true;";
+    if (normalizedFilter.reportOwnerId) filterValue += `reportOwnerId:${normalizedFilter.reportOwnerId};`;
 
     if (filterValue === "") return "";
 

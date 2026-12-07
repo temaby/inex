@@ -3,16 +3,19 @@ import type { ComponentPropsWithoutRef } from "react";
 import { Select, Spin, Switch, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import dayjs from "dayjs";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import { getCategoryReport } from "../../model/Report/ReportCategoryDetails";
-import type { CategoryReportNode, ReportCategoryDetails } from "../../model/Report/ReportCategoryDetails";
+import type { CategoryReportNode } from "../../model/Report/ReportCategoryDetails";
 import { reportActions } from "../../store/report/report-slice";
 import { useGetCategoriesQuery } from "../../store/categories/categories-api";
 import { useGetCategoryReportQuery } from "../../store/report/report-api";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
+import { transactionsDefaultFilter } from "../../store/transactions/transactions-slice";
 import { createFixedAmountFormatter } from "../../utils/formatAmount";
 import type { ReportsHubContext } from "../Reports";
+import { buildTransactionFilterSearch } from "../Transactions/transaction-filter-url";
 import ReportAccessibleSummary from "./ReportAccessibleSummary";
 import ReportSummaryMetrics from "./ReportSummaryMetrics";
 import { getCategoryReportSections } from "./category-report-view";
@@ -42,11 +45,14 @@ const categorySections: CategorySection[] = ["income", "expense"];
 
 const toCategoryRows = (categories: CategoryReportNode[], section: CategorySection, parentKey: string): CategoryTableRow[] =>
     categories.map((category) => {
-        const key = `category-${category.id}`;
+        const key = `${section}-category-${category.id}`;
         return { key, section, category, parentKey, children: toCategoryRows(category.children, section, key) };
     });
 
 const hideSectionCell = (row: CategoryTableRow) => ({ colSpan: row.category ? 1 : 0 });
+
+const getContributingCategoryIds = (category: CategoryReportNode): number[] =>
+    [category.id, ...category.children.flatMap(getContributingCategoryIds)];
 
 const ReportCategory = () => {
     const { t, i18n } = useTranslation();
@@ -54,8 +60,7 @@ const ReportCategory = () => {
     const dispatch = useAppDispatch();
     const navigate = useNavigate();
     const { reportMonth: currentDate } = useOutletContext<ReportsHubContext>();
-    const filterData = useAppSelector(state => state.transactions.filter);
-    const filter = useAppSelector(state => state.report.filter);
+    const sessionUserId = useAppSelector(state => state.auth?.user?.id);
     const selectedLinkedUserId = useAppSelector(state => state.linkedAccount.selectedLinkedUserId);
     const selectedLinkedAccount = useAppSelector(state => state.linkedAccount.linkState?.linkedAccounts.find(
         (account) => account.id === state.linkedAccount.selectedLinkedUserId,
@@ -80,35 +85,39 @@ const ReportCategory = () => {
             endDate,
             currency: requestedCurrency,
             linkedUserId: selectedLinkedUserId,
+            sessionUserId,
         },
-        { skip: !currentDate.isValid() },
+        { skip: !currentDate.isValid(), refetchOnMountOrArgChange: Boolean(selectedLinkedUserId), refetchOnFocus: Boolean(selectedLinkedUserId) },
     );
     const currency = reportResponse?.metadata.currency ?? "";
     const internalTransfers = reportResponse?.metadata.internalTransfers;
-    const report = useMemo(
-        () => reportResponse ? getCategoryReport(allCategories, reportResponse.data) : [],
-        [allCategories, reportResponse],
-    );
+    const internalTransferId = reportResponse?.metadata.internalTransferCategoryId;
+    const transfersIncluded = reportResponse?.metadata.internalTransferAccountingMode === 1;
+    const report = useMemo(() => {
+        if (!reportResponse) return [];
+        const ordinaryCategories = getCategoryReport(allCategories, reportResponse.data);
+        if (!transfersIncluded || !internalTransferId || !internalTransfers) return ordinaryCategories;
+
+        const transferRows = [
+            { name: t("reports.internalTransfersIncomingBreakdown"), value: internalTransfers.amountReceived },
+            { name: t("reports.internalTransfersOutgoingBreakdown"), value: -internalTransfers.amountSent },
+        ];
+        return [...ordinaryCategories, ...transferRows.filter(({ value }) => value !== 0).map(({ name, value }) => ({
+            id: internalTransferId,
+            key: "internal-transfer",
+            name,
+            description: "",
+            isSystem: true,
+            children: [],
+            value,
+            directValue: value,
+            hasActivity: true,
+        }))];
+    }, [allCategories, internalTransferId, internalTransfers, reportResponse, t, transfersIncluded]);
     const sections = useMemo(
         () => getCategoryReportSections(report, showEmpty, sort, locale),
         [report, showEmpty, sort, locale],
     );
-
-    useEffect(() => {
-        if (currentDate.isValid()) {
-            const range = [currentDate.startOf("month").unix(), currentDate.endOf("month").unix()];
-
-            dispatch(reportActions.setFilter({
-                filter: {
-                    ...filterData,
-                    range,
-                },
-            }));
-        }
-        return () => {
-            dispatch(reportActions.setFilter({ filter: { range: [] } }));
-        };
-    }, [currentDate, dispatch, filterData]);
 
     useEffect(() => {
         setExpandedRows({});
@@ -124,13 +133,22 @@ const ReportCategory = () => {
         }));
     }, [dispatch, reportResponse, selectedLinkedUserId]);
 
-    const openTransactions = (item: ReportCategoryDetails) => {
-        if (!filter.range?.[0] || !filter.range?.[1]) return;
-        const start = new Date(filter.range[0] * 1000);
-        const startStr = `${start.getUTCFullYear()}-${start.getUTCMonth() + 1}-${start.getUTCDate()}`;
-        const end = new Date(filter.range[1] * 1000);
-        const endStr = `${end.getUTCFullYear()}-${end.getUTCMonth() + 1}-${end.getUTCDate()}`;
-        navigate(`../../transactions?filter=categoryIds:${item.id};start:${startStr};end:${endStr};`, { replace: false });
+    const openTransactions = (item: CategoryReportNode, section: CategorySection) => {
+        const metadata = reportResponse?.metadata;
+        if (!metadata || !currentDate.isValid()) return;
+        const start = dayjs(metadata.start?.slice(0, 10) ?? startDate);
+        const end = dayjs(metadata.end?.slice(0, 10) ?? endDate);
+        navigate(`/transactions${buildTransactionFilterSearch({
+            ...transactionsDefaultFilter,
+            range: [start.startOf("day").unix(), end.endOf("day").unix()],
+            categoryIds: getContributingCategoryIds(item),
+            analyticalFlow: item.isSystem ? section : undefined,
+            activityMode: "all",
+            reportCurrency: currency,
+            ratePolicy: "category",
+            reportEndAtStartOfDay: true,
+            reportOwnerId: selectedLinkedUserId ?? sessionUserId,
+        })}`);
     };
 
     const totals = useMemo(() => {
@@ -184,7 +202,7 @@ const ReportCategory = () => {
             render: (_, { category, section }) => {
                 if (category) {
                     return (
-                        <button type="button" className="reports-link-button" onClick={() => openTransactions(category)}>
+                        <button type="button" className="reports-link-button" onClick={() => openTransactions(category, section)}>
                             {category.name}
                         </button>
                     );
@@ -264,7 +282,7 @@ const ReportCategory = () => {
     ];
 
     const summaryRows = report.filter((item) => item.hasActivity).map((item) => ({
-        key: item.id,
+        key: `${item.id}:${item.value < 0 ? "expense" : "income"}`,
         label: item.name,
         value: renderMoney(item.value),
         detail: item.value > 0 ? t("reports.income") : t("reports.expense"),
@@ -362,6 +380,9 @@ const ReportCategory = () => {
                         </span>
                         <ChevronRight size={16} aria-hidden="true" />
                     </summary>
+                    {transfersIncluded && internalTransfers.transactionCount > 0 && (
+                        <p className="category-report__transfers-note">{t("reports.internalTransfersIncluded")}</p>
+                    )}
                     <ReportSummaryMetrics metrics={transferMetrics} />
                 </details>
             )}

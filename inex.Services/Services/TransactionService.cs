@@ -79,13 +79,21 @@ public class TransactionService : InExService, ITransactionService
 
     public PagedResponse<TransactionResponse, PaginationMetadata> Get(int userId, ActivityMode mode, int pageSize, int page, TransactionFilterQuery filter)
     {
-        IQueryable<Transaction> items = GetTransactions(userId, mode, filter);
+        var accountingMode = filter.AnalyticalFlow is null ? InternalTransferAccountingMode.Separate : DbInEx.UserRepository
+            .Get(true, user => user.Id == userId)
+            .Select(user => user.InternalTransferAccountingMode)
+            .Single();
+        IQueryable<Transaction> items = GetTransactions(userId, mode, filter, accountingMode);
         return BuildPaginatedDataResponse<Transaction, TransactionResponse>(items, pageSize, page, TransactionMapper.ToResponse);
     }
 
     public TransactionSummaryResponse GetSummary(int userId, ActivityMode mode, TransactionFilterQuery filter)
     {
-        IQueryable<Transaction> items = GetTransactions(userId, mode, filter);
+        var owner = DbInEx.UserRepository.Get(true, user => user.Id == userId)
+            .Select(user => new { Currency = user.Currency.Key, user.InternalTransferAccountingMode })
+            .Single();
+        var accountingMode = owner.InternalTransferAccountingMode;
+        IQueryable<Transaction> items = GetTransactions(userId, mode, filter, accountingMode);
 
         var currencySummaries = items
             .GroupBy(i => i.Account.Currency.Key)
@@ -99,32 +107,39 @@ public class TransactionService : InExService, ITransactionService
             .OrderBy(summary => summary.Currency)
             .ToList();
 
-        TransactionSummaryScope currentScope = BuildSummaryScope(items, filter.StartDate, filter.EndDate);
+        TransactionSummaryScope currentScope = BuildSummaryScope(items, filter, accountingMode);
         string? type = filter.Type?.Trim().ToLowerInvariant();
-        TransactionTypeCounts viewTypeCounts = type is "income" or "expense" or "transfer" or "internaltransfer" or "correction"
-            ? BuildTypeCounts(GetTransactions(userId, mode, filter with { Type = "all" }))
+        TransactionTypeCounts viewTypeCounts = filter.AnalyticalFlow is not null ||
+            type is "income" or "expense" or "transfer" or "internaltransfer" or "correction"
+            ? BuildTypeCounts(GetTransactions(userId, mode, filter with { Type = "all", AnalyticalFlow = null }))
             : currentScope.TypeCounts;
-        TransactionSummaryScope? previousScope = TryGetComparablePeriod(filter, out DateTime previousStartDate, out DateTime previousEndDate)
-            ? BuildSummaryScope(
-                GetTransactions(userId, mode, filter with { StartDate = previousStartDate, EndDate = previousEndDate }),
-                previousStartDate,
-                previousEndDate)
-            : null;
+        var reference = GetReferenceFilter(filter);
+        TransactionSummaryScope? previousScope = reference is null ? null
+            : BuildSummaryScope(GetTransactions(userId, mode, reference, accountingMode), reference, accountingMode);
 
         return new TransactionSummaryResponse
         {
             TotalCount = currentScope.TotalCount,
             TypeCounts = currentScope.TypeCounts,
             ViewTypeCounts = viewTypeCounts,
+            InternalTransferAccountingMode = accountingMode,
             CurrencySummaries = currencySummaries,
-            BaseCurrency = DbInEx.UserRepository
-                .Get(true, null, user => user.Currency)
-                .Where(user => user.Id == userId)
-                .Select(user => user.Currency.Key)
-                .Single(),
+            BaseCurrency = owner.Currency,
             CurrentScope = currentScope,
             PreviousScope = previousScope
         };
+    }
+
+    private static TransactionFilterQuery? GetReferenceFilter(TransactionFilterQuery filter)
+    {
+        if (filter.ReferenceStartDate is { } start && filter.ReferenceEndDate is { } end)
+        {
+            return filter with { StartDate = start, EndDate = end };
+        }
+
+        return !filter.IncludeCategories && TryGetComparablePeriod(filter, out var previousStart, out var previousEnd)
+            ? filter with { StartDate = previousStart, EndDate = previousEnd }
+            : null;
     }
 
     public async Task<CreatedResponse> CreateAsync(CreateCorrectionRequest request, int userId, CancellationToken ct = default)
@@ -443,7 +458,8 @@ public class TransactionService : InExService, ITransactionService
         };
     }
 
-    internal IQueryable<Transaction> GetTransactions(int userId, ActivityMode mode, TransactionFilterQuery filter)
+    internal IQueryable<Transaction> GetTransactions(int userId, ActivityMode mode, TransactionFilterQuery filter,
+        InternalTransferAccountingMode accountingMode = InternalTransferAccountingMode.Separate)
     {
         IQueryable<Transaction> items = DbInEx.TransactionRepository
             .GetWithIncludePaths(true, null, "Account.Currency", "Category")
@@ -451,42 +467,87 @@ public class TransactionService : InExService, ITransactionService
 
         items = ApplyActivityMode(items, mode);
         items = ApplyFilters(items, filter);
+        if (filter.AnalyticalFlow is { } flow)
+        {
+            items = items.Where(PersonalCashFlow.Predicate(accountingMode));
+            items = flow switch
+            {
+                "income" => items.Where(item => item.Value >= 0),
+                "expense" => items.Where(item => item.Value < 0),
+                _ => items
+            };
+        }
 
         return items
             .OrderByDescending(i => i.Created)
             .ThenByDescending(i => i.Id);
     }
 
-    private static TransactionSummaryScope BuildSummaryScope(IQueryable<Transaction> items, DateTime? startDate, DateTime? endDate)
+    private static TransactionSummaryScope BuildSummaryScope(IQueryable<Transaction> items, TransactionFilterQuery filter,
+        InternalTransferAccountingMode accountingMode)
     {
-        int totalCount = items.Count();
-
-        var cashFlowBuckets = items
-            .Where(item => !item.Category.IsSystem)
-            .GroupBy(item => new { Date = item.Created.Date, Currency = item.Account.Currency.Key })
-            .Select(group => new TransactionCashFlowBucket
-            {
-                Date = group.Key.Date,
-                Currency = group.Key.Currency,
-                Income = group.Sum(item => item.Value >= 0 ? item.Value : 0),
-                Expense = group.Sum(item => item.Value < 0 ? item.Value : 0),
-                RecordCount = group.Count()
-            })
-            .OrderBy(bucket => bucket.Date)
-            .ThenBy(bucket => bucket.Currency)
-            .ToList();
+        var reportingItems = items.Where(PersonalCashFlow.Predicate(accountingMode));
+        var categoryBuckets = filter.IncludeCategories ? QueryCategoryCashFlowBuckets(reportingItems).ToList() : null;
+        var cashFlowBuckets = QueryCashFlowBuckets(items.Where(PersonalCashFlow.Predicate(InternalTransferAccountingMode.Separate))).ToList();
+        var analyticalBuckets = accountingMode == InternalTransferAccountingMode.Separate ? null
+            : categoryBuckets is null ? QueryCashFlowBuckets(reportingItems).ToList()
+            : categoryBuckets.GroupBy(bucket => new { bucket.Date, bucket.Currency })
+                .Select(group => new TransactionCashFlowBucket
+                {
+                    Date = group.Key.Date,
+                    Currency = group.Key.Currency,
+                    Income = group.Sum(bucket => bucket.Income),
+                    Expense = group.Sum(bucket => bucket.Expense),
+                    RecordCount = group.Sum(bucket => bucket.RecordCount)
+                }).ToList();
+        var typeCounts = BuildTypeCounts(items);
+        var transferBuckets = QueryInternalTransferBuckets(items).ToList();
 
         return new TransactionSummaryScope
         {
-            TotalCount = totalCount,
-            TypeCounts = BuildTypeCounts(items),
-            Period = startDate is not null && endDate is not null
-                ? new TransactionSummaryPeriod { StartDate = startDate.Value, EndDate = endDate.Value }
+            TotalCount = typeCounts.All,
+            TypeCounts = typeCounts,
+            Period = filter.StartDate is { } start && filter.EndDate is { } end
+                ? new TransactionSummaryPeriod { StartDate = start, EndDate = end }
                 : null,
             CashFlowBuckets = cashFlowBuckets,
-            InternalTransferBuckets = QueryInternalTransferBuckets(items).ToList()
+            AnalyticalCashFlowBuckets = analyticalBuckets,
+            AnalyticalTypeCounts = accountingMode == InternalTransferAccountingMode.IncomeAndExpense
+                ? new TransactionAnalyticalTypeCounts(typeCounts.Income + transferBuckets.Sum(bucket => bucket.ReceivedCount),
+                    typeCounts.Expense + transferBuckets.Sum(bucket => bucket.SentCount))
+                : null,
+            CategoryCashFlowBuckets = categoryBuckets,
+            InternalTransferBuckets = transferBuckets
         };
     }
+
+    private static IQueryable<TransactionCashFlowBucket> QueryCashFlowBuckets(IQueryable<Transaction> items) => items
+        .GroupBy(item => new { Date = item.Created.Date, Currency = item.Account.Currency.Key })
+        .Select(group => new TransactionCashFlowBucket
+        {
+            Date = group.Key.Date,
+            Currency = group.Key.Currency,
+            Income = group.Sum(item => item.Value >= 0 ? item.Value : 0),
+            Expense = group.Sum(item => item.Value < 0 ? item.Value : 0),
+            RecordCount = group.Count()
+        })
+        .OrderBy(bucket => bucket.Date)
+        .ThenBy(bucket => bucket.Currency);
+
+    internal static IQueryable<TransactionCategoryCashFlowBucket> QueryCategoryCashFlowBuckets(IQueryable<Transaction> items) => items
+        .GroupBy(item => new { Date = item.Created.Date, Currency = item.Account.Currency.Key, item.CategoryId })
+        .Select(group => new TransactionCategoryCashFlowBucket
+        {
+            Date = group.Key.Date,
+            Currency = group.Key.Currency,
+            CategoryId = group.Key.CategoryId,
+            Income = group.Sum(item => item.Value >= 0 ? item.Value : 0),
+            Expense = group.Sum(item => item.Value < 0 ? item.Value : 0),
+            RecordCount = group.Count()
+        })
+        .OrderBy(bucket => bucket.Date)
+        .ThenBy(bucket => bucket.Currency)
+        .ThenBy(bucket => bucket.CategoryId);
 
     internal static IQueryable<TransactionInternalTransferBucket> QueryInternalTransferBuckets(IQueryable<Transaction> items) => items
         .Where(item => item.Category.IsSystem && item.Category.SystemCode == "internal-transfer")
@@ -497,20 +558,25 @@ public class TransactionService : InExService, ITransactionService
             Currency = group.Key.Currency,
             AmountReceived = group.Sum(item => item.Value > 0 ? item.Value : 0),
             AmountSent = group.Sum(item => item.Value < 0 ? -item.Value : 0),
-            RecordCount = group.Count()
+            RecordCount = group.Count(),
+            ReceivedCount = group.Count(item => item.Value > 0),
+            SentCount = group.Count(item => item.Value < 0)
         })
         .OrderBy(bucket => bucket.Date)
         .ThenBy(bucket => bucket.Currency);
 
-    private static TransactionTypeCounts BuildTypeCounts(IQueryable<Transaction> items) => new()
-    {
-        All = items.Count(),
-        Income = items.Count(item => !item.Category.IsSystem && item.Value >= 0),
-        Expense = items.Count(item => !item.Category.IsSystem && item.Value < 0),
-        Transfer = items.Count(item => item.Category.IsSystem && item.Category.SystemCode == "transfer"),
-        Correction = items.Count(item => item.Category.IsSystem && item.Category.SystemCode == "correction"),
-        InternalTransfer = items.Count(item => item.Category.IsSystem && item.Category.SystemCode == "internal-transfer")
-    };
+    private static TransactionTypeCounts BuildTypeCounts(IQueryable<Transaction> items) => items
+        .GroupBy(_ => 1)
+        .Select(group => new TransactionTypeCounts
+        {
+            All = group.Count(),
+            Income = group.Count(item => !item.Category.IsSystem && item.Value >= 0),
+            Expense = group.Count(item => !item.Category.IsSystem && item.Value < 0),
+            Transfer = group.Count(item => item.Category.IsSystem && item.Category.SystemCode == "transfer"),
+            Correction = group.Count(item => item.Category.IsSystem && item.Category.SystemCode == "correction"),
+            InternalTransfer = group.Count(item => item.Category.IsSystem && item.Category.SystemCode == "internal-transfer")
+        })
+        .SingleOrDefault() ?? new();
 
     private static bool TryGetComparablePeriod(TransactionFilterQuery filter, out DateTime previousStartDate, out DateTime previousEndDate)
     {
@@ -524,17 +590,18 @@ public class TransactionService : InExService, ITransactionService
 
         DateTime startDay = startDate.Date;
         DateTime endDay = endDate.Date;
+        previousEndDate = filter.MatchPreviousEndTime
+            ? startDay.AddDays(-1).Add(endDate.TimeOfDay)
+            : startDay.AddTicks(-1);
         bool isWholeMonth = startDay.Day == 1 && endDay == startDay.AddMonths(1).AddDays(-1);
         if (isWholeMonth)
         {
             previousStartDate = startDay.AddMonths(-1);
-            previousEndDate = startDay.AddTicks(-1);
             return true;
         }
 
         int dayCount = (endDay - startDay).Days + 1;
         previousStartDate = startDay.AddDays(-dayCount);
-        previousEndDate = startDay.AddTicks(-1);
         return true;
     }
 

@@ -7,7 +7,7 @@ import { transactionsDefaultFilter } from "../../store/transactions/transactions
 import { ExpenseDistribution } from "../Dashboard/ExpenseDistribution";
 import { IncomeDistribution } from "../Dashboard/IncomeDistribution";
 import {
-    buildDashboardCategorySlices, type DashboardCategoryMode, type DashboardCategorySlice, type DashboardFlow,
+    buildDashboardCategorySlices, hasDashboardCategoryChildren, type DashboardCategoryMode, type DashboardCategorySlice, type DashboardFlow,
 } from "../Dashboard/dashboard-utils";
 import { buildTransactionFilterSearch } from "../Transactions/transaction-filter-url";
 import type { ReportsHubContext } from "../Reports";
@@ -25,7 +25,7 @@ type CategoryParents = Partial<Record<DashboardFlow, number>>;
 
 function useOverviewDistributions(
     conversion: OverviewData["conversion"] | undefined, categories: OverviewData["categories"],
-    otherLabel: string, mode: DashboardCategoryMode, parents: CategoryParents,
+    otherLabel: string, mode: DashboardCategoryMode, parents: CategoryParents, transferReceived: string, transferSent: string,
 ) {
     const rows = conversion?.rows;
     const missingRows = conversion?.missingRows;
@@ -33,24 +33,27 @@ function useOverviewDistributions(
         if (!rows) return undefined;
         const build = (flow: DashboardFlow) => buildDashboardCategorySlices({
             categories, reportData: rows, flow, mode: "parent", otherLabel,
+            internalTransferLabel: flow === "income" ? transferReceived : transferSent,
         });
         return { income: build("income"), expense: build("expense") };
-    }, [rows, categories, otherLabel]);
+    }, [rows, categories, otherLabel, transferReceived, transferSent]);
     const visible = useMemo(() => {
         if (!rows || !grouped) return undefined;
         const build = (flow: DashboardFlow) => mode === "parent" && parents[flow] == null
             ? grouped[flow] : buildDashboardCategorySlices({
                 categories, reportData: rows, flow, mode, selectedParentId: parents[flow], otherLabel,
+                internalTransferLabel: flow === "income" ? transferReceived : transferSent,
             });
         return { income: build("income"), expense: build("expense") };
-    }, [rows, categories, mode, otherLabel, grouped, parents]);
+    }, [rows, categories, mode, otherLabel, grouped, parents, transferReceived, transferSent]);
     const incomplete = useMemo(() => {
         if (!missingRows?.length) return undefined;
         const build = (flow: DashboardFlow) => buildDashboardCategorySlices({
             categories, reportData: missingRows, flow, mode, selectedParentId: parents[flow], otherLabel,
+            internalTransferLabel: flow === "income" ? transferReceived : transferSent,
         });
         return { income: build("income"), expense: build("expense") };
-    }, [missingRows, categories, mode, otherLabel, parents]);
+    }, [missingRows, categories, mode, otherLabel, parents, transferReceived, transferSent]);
     return { grouped, visible, incomplete };
 }
 
@@ -76,8 +79,10 @@ function OverviewResults({ data, range, comparing }: {
     }, [data.conversion, data.pending, data.error, range, currency]);
     const otherLabel = t("dashboard.categories.other");
     const round = useMemo(() => createOverviewRounder(currency), [currency]);
-    const primary = useOverviewDistributions(conversion, categories, otherLabel, mode, parents);
-    const previous = useOverviewDistributions(reference?.conversion, categories, otherLabel, mode, parents);
+    const transferReceived = t("reports.internalTransfersIncomingBreakdown");
+    const transferSent = t("reports.internalTransfersOutgoingBreakdown");
+    const primary = useOverviewDistributions(conversion, categories, otherLabel, mode, parents, transferReceived, transferSent);
+    const previous = useOverviewDistributions(reference?.conversion, categories, otherLabel, mode, parents, transferReceived, transferSent);
 
     if (data.error) return (
         <Alert type="error" showIcon message={t("reports.overview.error")}
@@ -175,7 +180,7 @@ function OverviewResults({ data, range, comparing }: {
 
     const selectCategory = (flow: DashboardFlow, slice: DashboardCategorySlice) => {
         if (slice.id == null) return;
-        if (mode === "parent" && parents[flow] == null && categories.some((category) => category.parentId === slice.id)) {
+        if (mode === "parent" && parents[flow] == null && hasDashboardCategoryChildren(categories, slice.id)) {
             setParents((current) => ({ ...current, [flow]: slice.id ?? undefined }));
             return;
         }
@@ -183,7 +188,9 @@ function OverviewResults({ data, range, comparing }: {
             ...transactionsDefaultFilter,
             range: getOverviewTransactionRange(displayedRange),
             categoryIds: slice.categoryIds,
-            type: flow,
+            analyticalFlow: flow,
+            reportOwnerId: data.reportOwnerId,
+            reportCurrency: currency,
         })}`);
     };
     const distributionProps = (flow: DashboardFlow, comparison: ReturnType<typeof categoryComparison>) => {
@@ -245,7 +252,7 @@ function OverviewResults({ data, range, comparing }: {
                     setParents({});
                 }} />
                 <IncomeDistribution {...distributionProps("income", incomeComparison)} variant="compact" canDrill={(slice) => (
-                    mode === "parent" && parents.income == null && categories.some((category) => category.parentId === slice.id)
+                    mode === "parent" && parents.income == null && hasDashboardCategoryChildren(categories, slice.id)
                 )} />
             </div>
             {hasDisclosures && <div className="report-panel overview-comparison-details">

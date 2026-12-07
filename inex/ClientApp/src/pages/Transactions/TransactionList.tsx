@@ -77,6 +77,7 @@ const TransactionList = ({ accounts, baseCurrency, cachedExchangeRates, categori
     const locale = i18n.resolvedLanguage ?? i18n.language;
     const dispatch = useAppDispatch();
     const formError = useAppSelector(state => state.transactions.error);
+    const sessionUserId = useAppSelector(state => state.auth?.user?.id) ?? undefined;
     const [pagination, setPagination] = useState({ current: 1, size: 20 });
     const [requestedProgressivePage, setRequestedProgressivePage] = useState(1);
     const [editSession, setEditSession] = useState<{ record: TransactionResponse; description: string; open: boolean } | null>(null);
@@ -99,10 +100,14 @@ const TransactionList = ({ accounts, baseCurrency, cachedExchangeRates, categori
     }, [requestKey]);
 
     const requestedPage = navigationMode === "progressive" ? requestedProgressivePage : pagination.current;
+    const refetchLinkedAnalytics = linkedUserId != null && (filter.analyticalFlow !== undefined || filter.reportOwnerId !== undefined);
     const query = useGetTransactionsQuery(
-        { pageSize: pagination.size, page: requestedPage, filter, linkedUserId },
+        { pageSize: pagination.size, page: requestedPage, filter, linkedUserId, sessionUserId },
+        { refetchOnMountOrArgChange: refetchLinkedAnalytics, refetchOnFocus: refetchLinkedAnalytics },
     );
-    const currentPageData = query.currentData;
+    const linkedReadDenied = linkedUserId != null && query.error && "status" in query.error
+        && (query.error.status === 401 || query.error.status === 403 || query.error.status === 404);
+    const currentPageData = linkedReadDenied ? undefined : query.currentData;
 
     useEffect(() => {
         if (navigationMode !== "progressive" || !currentPageData) return;
@@ -119,12 +124,10 @@ const TransactionList = ({ accounts, baseCurrency, cachedExchangeRates, categori
         total: currentPageData.metadata.totalItems,
         items: currentPageData.data,
     });
-    const transactions = navigationMode === "progressive"
-        ? progressiveDisplay.items
-        : currentPageData?.data ?? emptyTransactions;
-    const total = navigationMode === "progressive"
-        ? progressiveDisplay.total
-        : currentPageData?.metadata.totalItems ?? 0;
+    const transactions = linkedReadDenied ? emptyTransactions
+        : navigationMode === "progressive" ? progressiveDisplay.items : currentPageData?.data ?? emptyTransactions;
+    const total = linkedReadDenied ? 0
+        : navigationMode === "progressive" ? progressiveDisplay.total : currentPageData?.metadata.totalItems ?? 0;
     const hasRows = transactions.length > 0;
     const isCurrentDataLoading = query.isLoading || (query.isFetching && currentPageData === undefined);
     const hasNextPage = navigationMode === "progressive" && progressivePages.items.length < progressivePages.total;
@@ -158,7 +161,7 @@ const TransactionList = ({ accounts, baseCurrency, cachedExchangeRates, categori
     useEffect(() => onInitialLoadingChange(isCurrentDataLoading && !hasRows), [hasRows, isCurrentDataLoading, onInitialLoadingChange]);
     useEffect(() => {
         if (query.isError && !hasRows) {
-            initialFailureRef.current?.scrollIntoView({ block: "center" });
+            initialFailureRef.current?.scrollIntoView?.({ block: "center" });
         }
     }, [hasRows, query.isError]);
 
@@ -179,7 +182,7 @@ const TransactionList = ({ accounts, baseCurrency, cachedExchangeRates, categori
         if (navigationMode === "progressive") {
             setRequestedProgressivePage(1);
             setProgressivePages(createProgressivePageAccumulator<TransactionResponse>(requestKey));
-            void dispatch(transactionsApi.endpoints.getTransactions.initiate({ pageSize: pagination.size, page: 1, filter, linkedUserId }, { forceRefetch: true })).unwrap()
+            void dispatch(transactionsApi.endpoints.getTransactions.initiate({ pageSize: pagination.size, page: 1, filter, linkedUserId, sessionUserId }, { forceRefetch: true })).unwrap()
                 .then(queueFocus)
                 .catch(() => queueFocus());
             return;
@@ -188,7 +191,7 @@ const TransactionList = ({ accounts, baseCurrency, cachedExchangeRates, categori
         void query.refetch().unwrap()
             .then(queueFocus)
             .catch(() => queueFocus());
-    }, [closeEditDrawer, dispatch, filter, linkedUserId, navigationMode, pagination.size, query, requestKey]);
+    }, [closeEditDrawer, dispatch, filter, linkedUserId, navigationMode, pagination.size, query, requestKey, sessionUserId]);
 
     useEffect(() => {
         if (handledRefreshToken.current === refreshToken) return;
@@ -198,14 +201,14 @@ const TransactionList = ({ accounts, baseCurrency, cachedExchangeRates, categori
             setRequestedProgressivePage(1);
             setProgressivePages(createProgressivePageAccumulator<TransactionResponse>(requestKey));
             void dispatch(transactionsApi.endpoints.getTransactions.initiate(
-                { pageSize: pagination.size, page: 1, filter, linkedUserId },
+                { pageSize: pagination.size, page: 1, filter, linkedUserId, sessionUserId },
                 { forceRefetch: true, subscribe: false },
             ));
             return;
         }
 
         void query.refetch();
-    }, [dispatch, filter, linkedUserId, navigationMode, pagination.size, query, refreshToken, requestKey]);
+    }, [dispatch, filter, linkedUserId, navigationMode, pagination.size, query, refreshToken, requestKey, sessionUserId]);
 
     useEffect(() => {
         if (focusTargetId === undefined) return undefined;
@@ -227,7 +230,9 @@ const TransactionList = ({ accounts, baseCurrency, cachedExchangeRates, categori
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
 
-    const serverFilterActive = filter.accountIds.length > 0 || filter.categoryIds.length > 0 || filter.tags.length > 0 || filter.refs.length > 0 || filter.type !== "all" || filter.search !== "";
+    const serverFilterActive = filter.accountIds.length > 0 || filter.categoryIds.length > 0
+        || filter.tags.length > 0 || filter.refs.length > 0 || filter.type !== "all"
+        || filter.analyticalFlow !== undefined || filter.search !== "";
 
     if (isCurrentDataLoading && !hasRows) {
         return <div className="transactions-loading" aria-label={t("transactions.loading.initial")}>{Array.from({ length: 6 }).map((_, index) => <div className="transactions-skeleton-row" key={index}><span /><span /><span /></div>)}</div>;

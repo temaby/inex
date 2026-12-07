@@ -6,7 +6,7 @@ import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { fetchRatesForRange, requestRatesForRange } from "../store/rates/rates-action";
+import { fetchRatesForRange, requestCachedRatesForRange, requestRatesForRange } from "../store/rates/rates-action";
 import type { AccountResponse, AccountSummary } from "../store/accounts/accounts-api";
 import ratesSlice from "../store/rates/rates-slice";
 import transactionsSlice from "../store/transactions/transactions-slice";
@@ -176,6 +176,7 @@ vi.mock("../store/transactions/transactions-api", () => ({
         return {
         currentData: summaryQueryState.data,
         data: summaryQueryState.data,
+        fulfilledTimeStamp: summaryQueryState.data ? Number.MAX_SAFE_INTEGER : undefined,
         isLoading: false,
         };
     },
@@ -183,6 +184,7 @@ vi.mock("../store/transactions/transactions-api", () => ({
 
 vi.mock("../store/rates/rates-action", () => ({
     fetchRatesForRange: vi.fn(() => ({ type: "test/rates" })),
+    requestCachedRatesForRange: vi.fn().mockResolvedValue([]),
     requestRatesForRange: vi.fn().mockResolvedValue([]),
 }));
 
@@ -722,7 +724,10 @@ describe("Transactions month controls", () => {
 
         expect(accountsQueryMock).toHaveBeenCalledWith({ mode: "ALL", linkedUserId: 2 });
         expect(categoriesQueryMock).toHaveBeenCalledWith({ mode: "ALL", linkedUserId: 2 });
-        expect(summaryQueryMock).toHaveBeenCalledWith(expect.objectContaining({ linkedUserId: 2 }));
+        expect(summaryQueryMock).toHaveBeenCalledWith(
+            expect.objectContaining({ linkedUserId: 2, sessionUserId: 1 }),
+            { refetchOnMountOrArgChange: true, refetchOnFocus: true },
+        );
         expect(accountSummaryQueryMock).toHaveBeenCalledWith(
             { ids: [1], linkedUserId: 2 },
             expect.any(Object),
@@ -734,6 +739,50 @@ describe("Transactions month controls", () => {
         });
         expect(screen.getByText("Viewing linked's financial workspace in read-only mode.")).toBeVisible();
         expect(screen.queryByRole("button", { name: "Add transaction" })).not.toBeInTheDocument();
+    });
+
+    it("opens a linked analytical report in its own currency and clears analytical direction when selecting a physical type", async () => {
+        const physicalCounts = { all: 1, income: 0, expense: 0, transfer: 0, internalTransfer: 1, correction: 0 };
+        routerState.search = `?filter=${encodeURIComponent("accountIds:1;start:2026-07-01;end:2026-07-31;analyticalFlow:income;activityMode:all;reportCurrency:EUR;ratePolicy:category;reportEndAtStartOfDay:true;reportOwnerId:2;")}`;
+        summaryQueryState.data = {
+            totalCount: 1,
+            typeCounts: physicalCounts,
+            viewTypeCounts: physicalCounts,
+            currencySummaries: [],
+            baseCurrency: "PLN",
+            internalTransferAccountingMode: 1,
+            currentScope: {
+                totalCount: 1,
+                typeCounts: physicalCounts,
+                analyticalTypeCounts: { income: 1, expense: 0 },
+                period: { startDate: "2026-07-01T00:00:00", endDate: "2026-07-31T00:00:00" },
+                cashFlowBuckets: [],
+                analyticalCashFlowBuckets: [{ date: "2026-07-01", currency: "PLN", income: 400, expense: 0, recordCount: 1 }],
+            },
+            previousScope: null,
+        };
+        vi.mocked(requestCachedRatesForRange).mockResolvedValue([
+            { id: 1, date: "2026-07-01", currencyFrom: "EUR", currencyTo: "PLN", rate: 4, isTemporary: false },
+        ]);
+
+        const { store } = renderTransactions();
+        await act(async () => { await Promise.resolve(); });
+
+        expect(store.getState().linkedAccount.selectedLinkedUserId).toBe(2);
+        expect(requestCachedRatesForRange).toHaveBeenCalledWith("2026-07-01", "2026-07-31", 2, { currency: "EUR", ratePolicy: "category" });
+        expect(transactionListProps.current).toMatchObject({
+            baseCurrency: "EUR", dataOwnerId: 2, linkedUserId: 2, readOnly: true,
+            filter: expect.objectContaining({ analyticalFlow: "income", activityMode: "all" }),
+        });
+        expect(screen.getByTestId("transaction-list")).toHaveTextContent("Archived wallet");
+        const kpis = screen.getByRole("group", { name: "Transaction KPIs" });
+        expect(within(kpis).getByText("100.00")).toBeVisible();
+        expect(within(kpis).getByText("+100.00")).toBeVisible();
+        fireEvent.click(screen.getByRole("button", { name: "Income 0" }));
+
+        const [target] = navigateMock.mock.lastCall ?? [];
+        expect(new URL(target, "https://example.test").searchParams.get("filter"))
+            .toBe("accountIds:1;start:2026-07-01;end:2026-07-31;type:income;activityMode:all;reportCurrency:EUR;ratePolicy:category;reportEndAtStartOfDay:true;reportOwnerId:2;");
     });
 
     it("clears owner-specific filters while preserving compatible filters on a scope switch", () => {

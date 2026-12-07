@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchRatesForRange, requestRatesForRange } from "../store/rates/rates-action";
 import type { ExchangeRateItem } from "../store/rates/rates-slice";
 import Dashboard from "./Dashboard";
+import { parseTransactionFilterParam } from "./Transactions/transaction-filter-url";
 
 // Family requests have separate coverage; avoid initializing the application store in personal-view fixtures.
 vi.mock("../utils/apiClient", () => ({ default: vi.fn() }));
@@ -121,9 +122,36 @@ vi.mock("../store/categories/categories-api", () => ({
 }));
 
 vi.mock("../store/transactions/transactions-api", () => ({
-  useGetTransactionsQuery: apiMocks.transactions,
-  useGetTransactionsSummaryQuery: apiMocks.transactionSummary,
+  useGetTransactionsSummaryQuery: (...args: unknown[]) => {
+    const summary = apiMocks.transactionSummary(...args);
+    if (!summary?.currentData || summary.currentData.currentScope.categoryCashFlowBuckets) return summary;
+    const categoryFixture = apiMocks.transactions() as {
+      currentData?: { data: Array<{ categoryId: number; accountCurrency: string; created: string; amount: number }> };
+      isLoading: boolean;
+    };
+    const categories = apiMocks.categories.mock.results.slice(-1)[0]?.value.currentData as
+      Array<{ id: number; parentId?: number; isSystem?: boolean }> | undefined;
+    const systemIds = new Set(categories?.filter((category) => category.isSystem).map((category) => category.id));
+    const categoryCashFlowBuckets = categoryFixture.currentData?.data
+      .filter(({ categoryId }) => !systemIds.has(categoryId))
+      .map(({ categoryId, accountCurrency, created, amount }) => ({
+        categoryId, currency: accountCurrency, date: created, recordCount: 1,
+        income: Math.max(amount, 0), expense: Math.min(amount, 0),
+      })) ?? [];
+    return {
+      ...summary, isLoading: summary.isLoading || categoryFixture.isLoading,
+      currentData: {
+        ...summary.currentData,
+        currentScope: { ...summary.currentData.currentScope, categoryCashFlowBuckets },
+      },
+    };
+  },
 }));
+
+const lastOpenedFilter = () => {
+  const url = new URL(apiMocks.navigate.mock.lastCall?.[0] ?? "/", "https://inex.example.test");
+  return parseTransactionFilterParam(url.searchParams.get("filter"));
+};
 
 describe("Dashboard", () => {
   beforeEach(() => {
@@ -177,14 +205,9 @@ describe("Dashboard", () => {
     expect(apiMocks.categories).toHaveBeenCalledWith({ mode: "ALL", linkedUserId: 2 });
     expect(apiMocks.transactionSummary).toHaveBeenCalledWith(expect.objectContaining({
       linkedUserId: 2,
+      includeCategories: true,
       filter: expect.objectContaining({ accountIds: [1, 2] }),
-    }), { skip: false });
-    expect(apiMocks.transactions).toHaveBeenCalledWith(expect.objectContaining({
-      linkedUserId: 2,
-      page: 0,
-      pageSize: 0,
-      filter: expect.objectContaining({ accountIds: [1, 2] }),
-    }), { skip: false });
+    }), expect.objectContaining({ skip: false }));
 
     expect(screen.getByText("Visible USD")).toBeInTheDocument();
     expect(screen.queryByText("Hidden USD")).not.toBeInTheDocument();
@@ -211,11 +234,8 @@ describe("Dashboard", () => {
     const { container } = render(<Dashboard />);
     expect(apiMocks.accountSummaries).toHaveBeenCalledWith({ ids: [], linkedUserId }, { skip: true });
     expect(apiMocks.transactionSummary).toHaveBeenCalledWith(expect.objectContaining({
-      linkedUserId, filter: expect.objectContaining({ accountIds: [1, 2] }),
-    }), { skip: false });
-    expect(apiMocks.transactions).toHaveBeenCalledWith(expect.objectContaining({
-      linkedUserId, filter: expect.objectContaining({ accountIds: [1, 2] }),
-    }), { skip: false });
+      linkedUserId, includeCategories: true, filter: expect.objectContaining({ accountIds: [1, 2] }),
+    }), expect.objectContaining({ skip: false }));
     expect(screen.getByText("dashboard.visual.favoritesEmpty")).toBeInTheDocument();
     expect(container.querySelector('[data-qa="visual-favorite-accounts"]')).not.toBeInTheDocument();
     expect(container.querySelector('[data-qa="visual-balance-total"]')).not.toBeInTheDocument();
@@ -224,12 +244,12 @@ describe("Dashboard", () => {
     const expense = container.querySelector<HTMLElement>('[data-qa="visual-expenses"]')!;
     expect(expense).toHaveTextContent("USD 750");
     fireEvent.click(within(expense).getByRole("button", { name: /Food|selectCategory/ }));
-    expect(apiMocks.navigate).toHaveBeenLastCalledWith(expect.stringMatching(/accountIds:1,2;categoryIds:10;.*type:expense;/));
+    expect(lastOpenedFilter()).toMatchObject({ accountIds: [1, 2], categoryIds: [10], analyticalFlow: "expense", reportOwnerId: linkedUserId ?? 1 });
     const flowButton = container.querySelector<HTMLButtonElement>('[data-flow="expense"]')!;
     expect(flowButton).toBeEnabled();
     expect(flowButton).toHaveTextContent("USD -750");
     fireEvent.click(flowButton);
-    expect(apiMocks.navigate).toHaveBeenLastCalledWith(expect.stringMatching(/accountIds:1,2;.*type:expense;/));
+    expect(lastOpenedFilter()).toMatchObject({ accountIds: [1, 2], analyticalFlow: "expense" });
   });
 
   it("requests dated rates for report activity on a non-favorite account even when favorite balances need no conversion", () => {
@@ -275,9 +295,10 @@ describe("Dashboard", () => {
     expect(args.linkedUserId).toBe(linkedUserId);
     expect(args.filter.range.map((value: number) => dayjs.unix(value).format("YYYY-MM-DD"))).toEqual(["2024-02-01", "2024-02-29"]);
     fireEvent.click(view.container.querySelector('[data-flow="expense"]') as HTMLButtonElement);
-    expect(apiMocks.navigate).toHaveBeenLastCalledWith(expect.stringContaining("start:2024-02-01;end:2024-02-29;type:expense;"));
+    expect(lastOpenedFilter()).toMatchObject({ analyticalFlow: "expense", reportOwnerId: linkedUserId ?? 1 });
+    expect(lastOpenedFilter()?.range.map((value) => dayjs.unix(value).format("YYYY-MM-DD"))).toEqual(["2024-02-01", "2024-02-29"]);
     fireEvent.click(view.container.querySelector('[data-category-key="10"]') as HTMLButtonElement);
-    expect(apiMocks.navigate).toHaveBeenLastCalledWith(expect.stringContaining("start:2024-02-01;end:2024-02-29;"));
+    expect(lastOpenedFilter()?.range.map((value) => dayjs.unix(value).format("YYYY-MM-DD"))).toEqual(["2024-02-01", "2024-02-29"]);
 
     linkedState.rates.range.items = [];
     view.rerender(<Dashboard />);
@@ -427,7 +448,7 @@ describe("Dashboard", () => {
       fireEvent.focus(first);
       expect(first).toHaveClass("is-highlighted");
       fireEvent.click(first);
-      expect(apiMocks.navigate).toHaveBeenCalledWith(expect.stringMatching(/accountIds:1,2;categoryIds:200;.*type:income;/));
+      expect(lastOpenedFilter()).toMatchObject({ accountIds: [1, 2], categoryIds: [200], analyticalFlow: "income" });
     }
     if (count > 4) {
       const other = income.querySelector('[data-income-key="other"]')!;
@@ -439,7 +460,7 @@ describe("Dashboard", () => {
       expect(members[0]).toHaveTextContent("Income 4");
       expect(members[0]).toHaveTextContent(`USD ${(count - 4) * 100}`);
       fireEvent.click(members[0]);
-      expect(apiMocks.navigate).toHaveBeenLastCalledWith(expect.stringMatching(/accountIds:1,2;categoryIds:204;.*type:income;/));
+      expect(lastOpenedFilter()).toMatchObject({ accountIds: [1, 2], categoryIds: [204], analyticalFlow: "income" });
     }
   });
 
@@ -503,7 +524,7 @@ describe("Dashboard", () => {
     fireEvent.blur(members[0]);
     expect(center).toHaveTextContent("dashboard.visual.incomeTotal");
     fireEvent.click(members[0]);
-    expect(apiMocks.navigate).toHaveBeenLastCalledWith(expect.stringMatching(/accountIds:1,2;categoryIds:204;.*type:income;/));
+    expect(lastOpenedFilter()).toMatchObject({ accountIds: [1, 2], categoryIds: [204], analyticalFlow: "income" });
   });
 
   it("preserves tiny income share formatting and clears inspected details after data changes", () => {
@@ -580,7 +601,7 @@ describe("Dashboard", () => {
     expect(income.querySelector('[data-qa="visual-income-context"]')).toHaveTextContent("Work");
     expect(screen.getByRole("heading", { name: "dashboard.visual.incomeTitle" })).toHaveFocus();
     fireEvent.click(income.querySelector('[data-income-key="202"]')!);
-    expect(apiMocks.navigate).toHaveBeenLastCalledWith(expect.stringMatching(/accountIds:1,2;categoryIds:202;.*type:income;/));
+    expect(lastOpenedFilter()).toMatchObject({ accountIds: [1, 2], categoryIds: [202], analyticalFlow: "income" });
     fireEvent.keyDown(income, { key: "Escape" });
     await act(async () => { await new Promise((resolve) => window.requestAnimationFrame(resolve)); });
     expect(income.querySelector('[data-income-key="200"]')).toHaveFocus();
@@ -674,7 +695,7 @@ describe("Dashboard", () => {
     expect(container.querySelector('[data-qa="visual-expense-center"]')).toHaveTextContent("Food");
     expect(container.querySelector('[data-qa="visual-expense-share"]')).toHaveTextContent("100%");
     fireEvent.click(category);
-    expect(apiMocks.navigate).toHaveBeenCalledWith(expect.stringMatching(/accountIds:1,2;categoryIds:10;.*type:expense;/));
+    expect(lastOpenedFilter()).toMatchObject({ accountIds: [1, 2], categoryIds: [10], analyticalFlow: "expense" });
   });
 
   it("shows expense details on hover and focus, restores focused details after pointer exit, and resets to the total", () => {
@@ -752,7 +773,7 @@ describe("Dashboard", () => {
     fireEvent.blur(members[0]);
     expect(center).toHaveTextContent("dashboard.visual.expenseTotal");
     fireEvent.click(members[0]);
-    expect(apiMocks.navigate).toHaveBeenLastCalledWith(expect.stringMatching(/accountIds:1,2;categoryIds:108;.*type:expense;/));
+    expect(lastOpenedFilter()).toMatchObject({ accountIds: [1, 2], categoryIds: [108], analyticalFlow: "expense" });
   });
 
   it("drills into parent categories, returns with Escape, and supports child mode", () => {
@@ -905,7 +926,7 @@ describe("Dashboard", () => {
     expect(apiMocks.accountSummaries).toHaveBeenLastCalledWith({ ids: [1], linkedUserId }, { skip: false });
     expect(apiMocks.transactionSummary).toHaveBeenLastCalledWith(expect.objectContaining({
       linkedUserId, filter: expect.objectContaining({ accountIds: [1, 2] }),
-    }), { skip: false });
+    }), expect.objectContaining({ skip: false }));
     expect(container.querySelector('[data-qa="visual-balance-total"]')).toHaveTextContent("USD 100");
     expect(container.querySelector('[data-qa="visual-account-selection"]')).not.toBeInTheDocument();
     expect(container.querySelector('[data-qa="visual-account-bar"] [data-account-id="2"]')).not.toBeInTheDocument();
@@ -1125,8 +1146,11 @@ describe("Dashboard", () => {
     showInternalTransfers();
     render(<Dashboard />);
     fireEvent.click(screen.getByRole("button", { name: "dashboard.visual.transfersDetails" }));
-    expect(apiMocks.navigate).toHaveBeenCalledWith("/transactions?filter=accountIds:1,2;start:2024-02-01;end:2024-02-29;type:internalTransfer;");
-    expect(apiMocks.transactionSummary).toHaveBeenCalledWith(expect.objectContaining({ linkedUserId, filter: expect.objectContaining({ accountIds: [1, 2] }) }), { skip: false });
+    expect(lastOpenedFilter()).toMatchObject({
+      accountIds: [1, 2], type: "internalTransfer", reportOwnerId: linkedUserId ?? 1, reportCurrency: "USD",
+      range: [dayjs("2024-02-01").startOf("day").unix(), dayjs("2024-02-29").endOf("day").unix()],
+    });
+    expect(apiMocks.transactionSummary).toHaveBeenCalledWith(expect.objectContaining({ linkedUserId, filter: expect.objectContaining({ accountIds: [1, 2] }) }), expect.objectContaining({ skip: false }));
     expect(linkedState.linkedAccount.selectedLinkedUserId).toBe(linkedUserId);
   });
 

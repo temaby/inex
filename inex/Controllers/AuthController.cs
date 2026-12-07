@@ -83,11 +83,11 @@ public class AuthController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Return the profile of the currently authenticated user from JWT claims</summary>
+    /// <summary>Return the profile of the currently authenticated user.</summary>
     [HttpGet("me")]
     [Authorize]
     [ProducesResponseType(typeof(UserProfile), StatusCodes.Status200OK)]
-    public ActionResult<UserProfile> Me()
+    public async Task<ActionResult<UserProfile>> Me(CancellationToken ct)
     {
         var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var email = User.FindFirstValue(JwtRegisteredClaimNames.Email)!;
@@ -96,7 +96,8 @@ public class AuthController : ControllerBase
         var languageCode = User.FindFirstValue("language_code");
         if (string.IsNullOrEmpty(languageCode)) languageCode = null;
 
-        return Ok(new UserProfile(userId, username, email, currencyId, languageCode));
+        var accountingMode = await _authService.GetInternalTransferAccountingModeAsync(userId, ct);
+        return Ok(new UserProfile(userId, username, email, currencyId, languageCode, accountingMode));
     }
 
     /// <summary>Return the current user's active linked-account relationship state.</summary>

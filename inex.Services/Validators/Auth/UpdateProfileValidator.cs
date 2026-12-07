@@ -18,5 +18,8 @@ public class UpdateProfileValidator : AbstractValidator<UpdateProfileRequest>
             .Must(code => code is null || code == "en" || code == "ru")
             .WithMessage("language_code.invalid")
             .When(x => x.LanguageCode is not null);
+
+        RuleFor(x => x.InternalTransferAccountingMode)
+            .IsInEnum().WithMessage("internal_transfer_accounting_mode.invalid");
     }
 }

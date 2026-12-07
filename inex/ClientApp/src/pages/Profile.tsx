@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import BasicPage from "../layouts/BasicPage";
 import { changePassword, updateProfile } from "../store/auth/auth-actions";
+import { InternalTransferAccountingMode } from "../store/auth/auth-slice";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
 import apiClient from "../utils/apiClient";
 import { parseAxiosError } from "../utils/parseAxiosError";
@@ -21,6 +22,7 @@ interface ProfileFormValues {
     username: string;
     currencyId: number;
     languageCode: string | null;
+    internalTransferAccountingMode: InternalTransferAccountingMode;
 }
 
 interface PasswordFormValues {
@@ -157,6 +159,7 @@ const Profile = () => {
     const [currenciesError, setCurrenciesError] = React.useState<string | null>(null);
     const [isLoadingCurrencies, setIsLoadingCurrencies] = React.useState(true);
     const [isSavingProfile, setIsSavingProfile] = React.useState(false);
+    const profileSavePending = React.useRef(false);
     const [isSavingPassword, setIsSavingPassword] = React.useState(false);
     const [profileApiError, setProfileApiError] = React.useState<string | null>(null);
     const [passwordApiError, setPasswordApiError] = React.useState<string | null>(null);
@@ -217,6 +220,7 @@ const Profile = () => {
             username: user.username,
             currencyId: user.currencyId,
             languageCode: user.languageCode ?? "en",
+            internalTransferAccountingMode: user.internalTransferAccountingMode ?? InternalTransferAccountingMode.Separate,
         });
     }, [profileForm, user]);
 
@@ -323,6 +327,8 @@ const Profile = () => {
     };
 
     const onProfileFinish = async (values: ProfileFormValues) => {
+        if (profileSavePending.current) return;
+        profileSavePending.current = true;
         setIsSavingProfile(true);
         setProfileApiError(null);
         setProfileSuccess(null);
@@ -332,6 +338,9 @@ const Profile = () => {
                 username: values.username,
                 currencyId: values.currencyId,
                 languageCode: values.languageCode,
+                ...(values.internalTransferAccountingMode !== (user?.internalTransferAccountingMode ?? InternalTransferAccountingMode.Separate)
+                    ? { internalTransferAccountingMode: values.internalTransferAccountingMode }
+                    : {}),
             }));
             setProfileSuccess(t("profile.account.success"));
         } catch (error) {
@@ -342,6 +351,7 @@ const Profile = () => {
                     username: "username",
                     currencyid: "currencyId",
                     languagecode: "languageCode",
+                    internaltransferaccountingmode: "internalTransferAccountingMode",
                 },
                 resolveProfileDomainError,
             );
@@ -350,6 +360,7 @@ const Profile = () => {
                 setProfileApiError(t("profile.errors.profileUpdateFailed"));
             }
         } finally {
+            profileSavePending.current = false;
             setIsSavingProfile(false);
         }
     };
@@ -565,6 +576,19 @@ const Profile = () => {
                                         options={[
                                             { value: "en", label: t("language.en") },
                                             { value: "ru", label: t("language.ru") },
+                                        ]}
+                                        size="large"
+                                    />
+                                </Form.Item>
+                                <Form.Item
+                                    name="internalTransferAccountingMode"
+                                    label={t("profile.transferAccounting.label")}
+                                    extra={t("profile.transferAccounting.description")}
+                                >
+                                    <Select
+                                        options={[
+                                            { value: InternalTransferAccountingMode.Separate, label: t("profile.transferAccounting.separate") },
+                                            { value: InternalTransferAccountingMode.IncomeAndExpense, label: t("profile.transferAccounting.incomeAndExpense") },
                                         ]}
                                         size="large"
                                     />

@@ -88,6 +88,7 @@ const TransactionFilterForm: React.FC<TransactionFilterFormProps> = ({ accounts,
         setLocalFilter((previous) => normalizeTransactionFilter({
             ...previous,
             range: start?.isValid() && end?.isValid() && start.unix() <= end.unix() ? [start.unix(), end.unix()] : [],
+            reportEndAtStartOfDay: undefined,
         }));
     };
 

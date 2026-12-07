@@ -5,8 +5,10 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import { useGetHistoryReportQuery } from "../../store/report/report-api";
 import { useAppSelector } from "../../store/hooks";
+import { transactionsDefaultFilter } from "../../store/transactions/transactions-slice";
 import { createFixedAmountFormatter } from "../../utils/formatAmount";
 import type { ReportsHubContext } from "../Reports";
+import { buildTransactionFilterSearch } from "../Transactions/transaction-filter-url";
 import CashFlowChart from "./CashFlowChart";
 import type { CashFlowSeries } from "./CashFlowChart";
 import ReportAccessibleSummary from "./ReportAccessibleSummary";
@@ -20,6 +22,7 @@ const ReportMonthlyHistory = () => {
   const { historyYear: year } = useOutletContext<ReportsHubContext>();
   const today = dayjs();
   const lastChartMonth = year < today.year() ? 12 : year === today.year() ? today.month() + 1 : 0;
+  const sessionUserId = useAppSelector((state) => state.auth.user?.id);
   const selectedLinkedUserId = useAppSelector((state) => state.linkedAccount.selectedLinkedUserId);
   const selectedLinkedAccount = useAppSelector((state) => state.linkedAccount.linkState?.linkedAccounts.find(
     (account) => account.id === state.linkedAccount.selectedLinkedUserId,
@@ -29,7 +32,8 @@ const ReportMonthlyHistory = () => {
     year,
     currency,
     linkedUserId: selectedLinkedUserId,
-  });
+    sessionUserId,
+  }, { refetchOnMountOrArgChange: Boolean(selectedLinkedUserId), refetchOnFocus: Boolean(selectedLinkedUserId) });
   const formatters = useMemo(() => {
     const currencyFormat = new Intl.NumberFormat(locale, { style: "currency", currency });
     const minorDigits = currencyFormat.resolvedOptions().minimumFractionDigits ?? 2;
@@ -108,7 +112,24 @@ const ReportMonthlyHistory = () => {
       highlight: key === "savings",
     };
   });
-  const getMonthPath = (month: number) => `/reports/category?interval=${year}-${String(month).padStart(2, "0")}`;
+  const getMonthPath = (month: number) => {
+    const start = dayjs(`${year}-${String(month).padStart(2, "0")}-01`);
+    const lastDate = history.find((item) => item.month === month)?.periodEnd;
+    const lastClosedDate = dayjs(new Date().toISOString().slice(0, 10));
+    if (start.isAfter(lastClosedDate, "day") || lastDate === null) return undefined;
+    const monthEnd = start.endOf("month");
+    const end = lastDate ? dayjs(lastDate.slice(0, 10))
+      : monthEnd.isAfter(lastClosedDate, "day") ? lastClosedDate : monthEnd;
+    return `/transactions${buildTransactionFilterSearch({
+      ...transactionsDefaultFilter,
+      range: [start.startOf("day").unix(), end.endOf("day").unix()],
+      analyticalFlow: "cashflow",
+      activityMode: "all",
+      reportCurrency: currency,
+      ratePolicy: "history",
+      reportOwnerId: selectedLinkedUserId ?? sessionUserId,
+    })}`;
+  };
   const summaryRows = history.map((item) => ({
     key: item.month,
     label: item.longMonth,
@@ -131,7 +152,10 @@ const ReportMonthlyHistory = () => {
         currency={currency}
         formatMetric={formatMetric}
         getMonthPath={getMonthPath}
-        onOpenMonth={(month) => navigate(getMonthPath(month))}
+        onOpenMonth={(month) => {
+          const path = getMonthPath(month);
+          if (path) navigate(path);
+        }}
       />
 
       {summaryRows.length > 0 && (

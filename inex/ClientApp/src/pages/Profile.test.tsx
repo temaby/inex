@@ -195,6 +195,17 @@ describe("Profile", () => {
         }, type: "auth/updateProfile" });
     });
 
+    it("saves a changed internal transfer accounting option", async () => {
+        render(<Profile />);
+        fireEvent.mouseDown(await screen.findByRole("combobox", { name: "profile.transferAccounting.label" }));
+        fireEvent.click(await screen.findByText("profile.transferAccounting.incomeAndExpense", { selector: ".ant-select-item-option-content" }));
+        fireEvent.click(screen.getByRole("button", { name: "profile.account.save" }));
+
+        await waitFor(() => {
+            expect(mockUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ internalTransferAccountingMode: 1 }));
+        });
+    });
+
     it("maps profile API validation codes to localized field errors", async () => {
         dispatch.mockRejectedValueOnce({
             response: {

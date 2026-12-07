@@ -8,6 +8,9 @@ public class UserConfiguration : IEntityTypeConfiguration<AppUser>
 {
     public void Configure(EntityTypeBuilder<AppUser> builder)
     {
+        builder.Property(user => user.InternalTransferAccountingMode)
+               .HasDefaultValue(InternalTransferAccountingMode.Separate);
+
         builder.HasOne(u => u.Currency)
                .WithMany(c => c.Users)
                .HasForeignKey(u => u.CurrencyId)

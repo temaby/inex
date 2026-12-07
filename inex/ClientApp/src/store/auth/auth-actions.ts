@@ -1,7 +1,9 @@
 import i18n from "../../i18n";
 import apiClient from "../../utils/apiClient";
-import { AuthUser, clearAuth, setAuthError, setCredentials } from "./auth-slice";
-import type { AppDispatch } from "../index";
+import { AuthUser, InternalTransferAccountingMode, clearAuth, setAuthError, setCredentials } from "./auth-slice";
+import type { AppDispatch, RootState } from "../index";
+import { invalidatePersonalReportAnalytics } from "../report/report-api";
+import { invalidatePersonalTransactionAnalytics } from "../transactions/transactions-api";
 
 function applyLanguage(user: AuthUser) {
     const lang = user.languageCode || localStorage.getItem("i18n_lang") || "en";
@@ -94,12 +96,30 @@ export const registerUser = (data: RegisterRequest) => {
   };
 };
 
-export const updateProfile = (data: { username: string; currencyId: number; languageCode?: string | null }) => {
-  return async (dispatch: AppDispatch) => {
+export const updateProfile = (data: {
+  username: string;
+  currencyId: number;
+  languageCode?: string | null;
+  internalTransferAccountingMode?: InternalTransferAccountingMode;
+}) => {
+  return async (dispatch: AppDispatch, getState: () => RootState) => {
+    const previousUser = getState().auth.user;
     const { data: tokenData } = await apiClient.put<TokenResponse>("/auth/me", data);
+    if (getState().auth.user?.id !== previousUser?.id) return;
+    const updatedUser = previousUser && data.internalTransferAccountingMode !== undefined
+      ? { ...previousUser, internalTransferAccountingMode: data.internalTransferAccountingMode }
+      : undefined;
+    dispatch(setCredentials({ accessToken: tokenData.accessToken, expiresIn: tokenData.expiresIn, user: updatedUser }));
+
+    if (previousUser && data.internalTransferAccountingMode !== undefined) {
+      invalidatePersonalTransactionAnalytics(dispatch, previousUser.id);
+      invalidatePersonalReportAnalytics(dispatch, previousUser.id);
+    }
+
     const { data: user } = await apiClient.get<AuthUser>("/auth/me", {
       headers: { Authorization: `Bearer ${tokenData.accessToken}` },
     });
+    if (getState().auth.user?.id !== previousUser?.id) return;
     applyLanguage(user);
     dispatch(setCredentials({ accessToken: tokenData.accessToken, expiresIn: tokenData.expiresIn, user }));
   };

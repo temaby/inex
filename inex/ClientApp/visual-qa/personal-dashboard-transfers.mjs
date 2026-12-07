@@ -1,5 +1,6 @@
 import path from "node:path";
 import { visualQaConfig as dashboard } from "./visual-dashboard.mjs";
+import { categoryCashFlowBuckets } from "./cash-flow-fixture.mjs";
 import { buildCommonChecks, jsonResponse, runVisualQaScript } from "./harness.mjs";
 
 const outputDir = path.join(dashboard.repoRoot, "docs/implementation/visual-qa/personal-dashboard-transfers");
@@ -19,6 +20,8 @@ const states = [
   { name: "long-amounts-360", transferCase: "long", scenario: "russian", width: 360 },
   { name: "linked-390", transferCase: "both", scenario: "linked", interaction: "linked", width: 390 },
   { name: "historical-390", transferCase: "history", scenario: "month-history", width: 390, routePath: "/dashboard?month=2026-03&keep=1" },
+  { name: "included-1440", transferCase: "included", scenario: "transfer-accounting", width: 1440 },
+  { name: "included-russian-360", transferCase: "included", scenario: "russian", width: 360 },
 ].map((state) => ({ ...state, scenario: state.scenario ?? "populated", screenshot: `${state.name}.png`, viewport: { width: state.width, height: state.width >= 1024 ? 1000 : 900 } }));
 
 function bucketsForCase() {
@@ -26,6 +29,7 @@ function bucketsForCase() {
   if (activeCase === "missing") return [{ date: "2026-04-03", currency: "EUR", amountReceived: 50, amountSent: 100, recordCount: 2 }];
   if (activeCase === "history") return [{ date: "2026-03-03", currency: "PLN", amountReceived: 800, amountSent: 4000, recordCount: 2 }];
   if (activeCase === "incoming") return [{ date: "2026-04-03", currency: "USD", amountReceived: 500, amountSent: 0, recordCount: 1 }];
+  if (activeCase === "included") return [{ date: "2026-04-03", currency: "USD", amountReceived: 1000, amountSent: 1500, recordCount: 2 }];
   if (activeCase === "outgoing") return [{ date: "2026-04-03", currency: "USD", amountReceived: 0, amountSent: 2500, recordCount: 1 }];
   if (activeCase === "balanced") return [{ date: "2026-04-03", currency: "USD", amountReceived: 2500, amountSent: 2500, recordCount: 2 }];
   if (activeCase === "fractional") return [
@@ -69,13 +73,32 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
     const source = activeCase === "only" ? fixture.dashboardVisualFixtureEmptyTransactionSummary : fixture.dashboardVisualFixtureTransactionSummary;
     const buckets = bucketsForCase();
     const count = buckets.reduce((sum, bucket) => sum + bucket.recordCount, 0);
-    const cashFlowBuckets = activeCase === "history" ? [
+    const included = activeCase === "included";
+    const cashFlowBuckets = included ? [
+      { date: "2026-04-03", currency: "USD", income: 5000, expense: -3000, recordCount: 4 },
+    ] : activeCase === "history" ? [
       { date: "2026-03-03", currency: "USD", income: 0, expense: -100, recordCount: 1 },
       { date: "2026-03-03", currency: "PLN", income: 4000, expense: -800, recordCount: 2 },
     ] : source.currentScope.cashFlowBuckets;
+    const ordinary = included ? [
+      { created: "2026-04-03", accountCurrency: "USD", amount: 4300, categoryId: 201 },
+      { created: "2026-04-03", accountCurrency: "USD", amount: 700, categoryId: 211 },
+      { created: "2026-04-03", accountCurrency: "USD", amount: -2400, categoryId: 111 },
+      { created: "2026-04-03", accountCurrency: "USD", amount: -600, categoryId: 131 },
+    ] : activeCase === "only" ? [] : activeCase === "history" ? [
+      { created: "2026-03-03", accountCurrency: "USD", amount: -100, categoryId: 111 },
+      { created: "2026-03-03", accountCurrency: "PLN", amount: -800, categoryId: 131 },
+      { created: "2026-03-03", accountCurrency: "PLN", amount: 4000, categoryId: 201 },
+    ] : fixture.dashboardVisualFixtureTransactions;
+    const transferActivity = included ? transferRows() : [];
     const body = { ...source,
+      internalTransferAccountingMode: included ? 1 : 0,
       typeCounts: { ...source.typeCounts, internalTransfer: count },
       currentScope: { ...source.currentScope, cashFlowBuckets, internalTransferBuckets: buckets,
+        categoryCashFlowBuckets: categoryCashFlowBuckets([...ordinary, ...transferActivity]),
+        ...(included ? {
+          analyticalCashFlowBuckets: [...cashFlowBuckets, ...categoryCashFlowBuckets(transferActivity)],
+        } : {}),
         typeCounts: { ...source.currentScope.typeCounts, internalTransfer: count } },
     };
     await client.send("Fetch.fulfillRequest", { requestId: event.requestId, ...jsonResponse(body) });
@@ -97,11 +120,22 @@ function collectAdditionalFailures(results) {
       continue;
     }
     if (state.transferCase === "long") continue;
+    if (state.transferCase === "included") {
+      if (!state.transferInIncome || !state.transferInExpenses) failures.push(`${state.name}: included transfer is absent from a directional chart`);
+      const russian = state.scenario === "russian";
+      if (number(state.flowResult, russian) !== 1500 || number(state.incomeTotal, russian) !== 6000
+        || number(state.expenseTotal, russian) !== 4500 || number(state.flowExpense, russian) !== -4500) {
+        failures.push(`${state.name}: included transfers did not reconcile to 6,000 income, 4,500 expenses and 1,500 result`);
+      }
+      const message = state.scenario === "russian" ? "уже включены" : "already included";
+      if (!state.transferSection?.includes(message)) failures.push(`${state.name}: included turnover explanation is missing`);
+    }
     const expected = state.transferCase === "incoming" ? [0, 500, 500]
       : state.transferCase === "outgoing" ? [2500, 0, -2500]
       : state.transferCase === "balanced" ? [2500, 2500, 0]
       : state.transferCase === "fractional" ? [0.3, 0.3, 0]
-      : state.transferCase === "history" ? [500, 100, -400] : [2500, 500, -2000];
+      : state.transferCase === "history" ? [500, 100, -400]
+      : state.transferCase === "included" ? [1500, 1000, -500] : [2500, 500, -2000];
     const actual = [state.transferSent, state.transferReceived, state.transferNet].map((text) => number(text, state.scenario === "russian"));
     if (actual.some((value, index) => value !== expected[index])) failures.push(`${state.name}: unexpected sent/received/net ${actual.join("/")}`);
     if (expected[2] > 0 && !state.transferNet?.includes("+")) failures.push(`${state.name}: positive net lacks explicit sign`);

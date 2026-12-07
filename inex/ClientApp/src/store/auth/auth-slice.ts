@@ -1,11 +1,15 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
+export const InternalTransferAccountingMode = { Separate: 0, IncomeAndExpense: 1 } as const;
+export type InternalTransferAccountingMode = typeof InternalTransferAccountingMode[keyof typeof InternalTransferAccountingMode];
+
 export interface AuthUser {
   id: number;
   username: string;
   email: string;
   currencyId: number;
   languageCode: string | null;
+  internalTransferAccountingMode?: InternalTransferAccountingMode;
 }
 
 interface AuthState {

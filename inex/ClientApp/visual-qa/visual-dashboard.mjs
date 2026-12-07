@@ -1,5 +1,6 @@
 import path from "node:path";
 import { clientRoot, createDashboardFixtureApiHandler, dashboardFixture, repoRoot } from "./dashboard-fixture.mjs";
+import { categoryCashFlowBuckets } from "./cash-flow-fixture.mjs";
 import {
   buildCommonChecks, clickButtonByTextExpression, evaluate, fixedDateInitScript,
   jsonResponse, problemResponse, runBrowserState, runVisualQaScript, wait, waitFor,
@@ -149,7 +150,8 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
         : url.pathname === "/api/transactions" ? { data: rows, metadata: { totalItems: rows.length } }
         : { ...fixture.dashboardVisualFixtureTransactionSummary,
           currentScope: { ...fixture.dashboardVisualFixtureTransactionSummary.currentScope,
-            totalCount: rows.length, period: { startDate: `${month}-01`, endDate: `${month}-${month === "2026-04" ? "30" : month === "2026-02" ? "28" : "31"}` }, cashFlowBuckets: buckets } };
+            totalCount: rows.length, period: { startDate: `${month}-01`, endDate: `${month}-${month === "2026-04" ? "30" : month === "2026-02" ? "28" : "31"}` },
+            cashFlowBuckets: buckets, categoryCashFlowBuckets: categoryCashFlowBuckets(rows) } };
       await client.send("Fetch.fulfillRequest", { requestId: event.requestId, ...jsonResponse(body) });
       return;
     }
@@ -159,7 +161,8 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
       const expense = scenarioRef.current.includes("negative") ? -150 : -income;
       const body = { ...fixture.dashboardVisualFixtureTransactionSummary,
         currentScope: { ...fixture.dashboardVisualFixtureTransactionSummary.currentScope,
-          cashFlowBuckets: [{ date: "2026-04-03", currency: "USD", income, expense, recordCount: income ? 2 : 0 }] } };
+          cashFlowBuckets: [{ date: "2026-04-03", currency: "USD", income, expense, recordCount: income ? 2 : 0 }],
+          categoryCashFlowBuckets: categoryCashFlowBuckets(source.dashboardVisualFixtureTransactions) } };
       await client.send("Fetch.fulfillRequest", { requestId: event.requestId, ...jsonResponse(body) });
       return;
     }
@@ -186,7 +189,8 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
         ? { data: rows, metadata: { totalItems: rows.length } }
         : { ...fixture.dashboardVisualFixtureTransactionSummary, totalCount: rows.length, typeCounts: counts, viewTypeCounts: counts,
           currencySummaries: buckets.map(({currency, income, expense}) => ({currency, income, expense, net: income + expense})),
-          currentScope: { ...fixture.dashboardVisualFixtureTransactionSummary.currentScope, totalCount: rows.length, typeCounts: counts, cashFlowBuckets: buckets } };
+          currentScope: { ...fixture.dashboardVisualFixtureTransactionSummary.currentScope, totalCount: rows.length, typeCounts: counts, cashFlowBuckets: buckets,
+            categoryCashFlowBuckets: categoryCashFlowBuckets(rows) } };
       await client.send("Fetch.fulfillRequest", { requestId: event.requestId, ...jsonResponse(body) });
       return;
     }
@@ -473,6 +477,8 @@ async function collectMetrics(client, state) {
       flowExpense: document.querySelector('[data-flow=expense] [role=text]')?.textContent,
       flowResult: document.querySelector('[data-qa=visual-flow-result]')?.textContent,
       transferSection: document.querySelector('[data-qa=visual-internal-transfers]')?.textContent,
+      transferInIncome: Boolean(document.querySelector('[data-income-key="9001"]')),
+      transferInExpenses: Boolean(document.querySelector('[data-category-key="9001"]')),
       transferSent: document.querySelector('[data-qa=visual-transfers-sent]')?.textContent,
       transferReceived: document.querySelector('[data-qa=visual-transfers-received]')?.textContent,
       transferNet: document.querySelector('[data-qa=visual-transfers-net]')?.textContent,
@@ -525,6 +531,9 @@ function runState(args) {
         else if (["summary-error", "accounts-error"].includes(state.scenario)) await waitFor(client, "document.body.innerText.includes('Could not load cash flow')");
         else if (["empty", "no-activity", "income-only", "wording-empty-ru"].includes(state.scenario)) await waitFor(client, "Boolean(document.querySelector('[data-qa=visual-expenses] .visual-dashboard-empty'))");
         else await waitFor(client, "Boolean(document.querySelector('[data-qa=visual-expenses] .recharts-surface')) && !document.querySelector('.ant-spin-spinning')");
+        if (state.transferCase === "included") {
+          await waitFor(client, "['visual-expenses', 'visual-income'].every((name) => [...document.querySelectorAll('[data-qa=' + name + '] .recharts-sector')].some((path) => path.getBoundingClientRect().width > 20))");
+        }
       }
     },
     applyInteraction,

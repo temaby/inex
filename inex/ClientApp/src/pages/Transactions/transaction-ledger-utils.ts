@@ -1,4 +1,5 @@
 import dayjs from "dayjs";
+import type { TransactionReportRatePolicy } from "../../store/transactions/transactions-slice";
 
 import type { CategoryResponse } from "../../store/categories/categories-api";
 import type { TransactionResponse } from "../../model/Transaction/TransactionResponse";
@@ -59,6 +60,7 @@ export interface CashFlowBucketLike {
 export interface SummaryScopeLike {
   totalCount: number;
   cashFlowBuckets: CashFlowBucketLike[];
+  analyticalCashFlowBuckets?: CashFlowBucketLike[];
 }
 
 export interface ConversionWarning {
@@ -180,19 +182,19 @@ export const getLedgerMetricsFromSummary = (
 };
 
 /**
- * Converts summary buckets from already-cached rates only. A missing non-zero
- * bucket invalidates the entire scope so no partial financial total is shown.
+ * Converts dated buckets with the source report's missing-rate behavior.
  */
 export const getCashFlowConversionResult = (
   scope: SummaryScopeLike,
   baseCurrency: string,
   exchangeRates: ExchangeRateLike[],
+  ratePolicy?: TransactionReportRatePolicy,
 ): CashFlowConversionResult => {
   let income = 0;
   let expense = 0;
   const warnings: ConversionWarning[] = [];
 
-  for (const bucket of scope.cashFlowBuckets) {
+  for (const bucket of getAnalyticalCashFlowBuckets(scope)) {
     const hasCashFlow = bucket.income !== 0 || bucket.expense !== 0;
     if (!hasCashFlow) continue;
 
@@ -212,7 +214,12 @@ export const getCashFlowConversionResult = (
     );
 
     if (!rate) {
-      warnings.push({ currency: bucket.currency, date });
+      if (ratePolicy === "category") {
+        income += bucket.income;
+        expense += bucket.expense;
+      } else {
+        warnings.push({ currency: bucket.currency, date });
+      }
       continue;
     }
 
@@ -228,6 +235,9 @@ export const getCashFlowConversionResult = (
     warnings,
   };
 };
+
+export const getAnalyticalCashFlowBuckets = (scope: SummaryScopeLike): CashFlowBucketLike[] =>
+  scope.analyticalCashFlowBuckets ?? scope.cashFlowBuckets;
 
 /**
  * Converts an account overview using rates already present in the client cache.
