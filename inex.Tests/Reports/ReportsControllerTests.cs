@@ -58,6 +58,8 @@ public class ReportsControllerTests : IClassFixture<InExWebApplicationFactory>
         await CreateTransactionAsync(master, masterAccount, masterCategory, historicalDate, 100m);
         await CreateTransactionAsync(master, masterAccount, masterCategory, today, 20m);
         await CreateTransactionAsync(linked, linkedAccount, linkedCategory, historicalDate, -25m);
+        await CreateInternalTransferAsync(linked, linkedAccount, historicalDate, 70m, "incoming");
+        await EnableTransferAccountingAsync(linked);
         await CreateTransactionAsync(unrelated, unrelatedAccount, unrelatedCategory, historicalDate, 999m);
 
         var response = await master.GetAsync($"/api/reports/family?year={historicalDate.Year}&month={historicalDate.Month}&linkedUserId={unrelatedId}&linkedUserIds={unrelatedId}&userId={unrelatedId}&currency=EUR");
@@ -69,7 +71,7 @@ public class ReportsControllerTests : IClassFixture<InExWebApplicationFactory>
         Assert.Equal(100m, totals.GetProperty("income").GetDecimal());
         Assert.Equal(25m, totals.GetProperty("expenses").GetDecimal());
         Assert.Equal(75m, totals.GetProperty("surplus").GetDecimal());
-        Assert.Equal(95m, totals.GetProperty("balance").GetDecimal());
+        Assert.Equal(165m, totals.GetProperty("balance").GetDecimal());
         Assert.True(totals.GetProperty("balanceComplete").GetBoolean());
         var participants = body.GetProperty("participants").EnumerateArray().ToArray();
         Assert.Equal(new[] { masterId, linkedId }.Order(), participants.Select(item => item.GetProperty("userId").GetInt32()).Order());
@@ -184,6 +186,10 @@ public class ReportsControllerTests : IClassFixture<InExWebApplicationFactory>
         DateTime today = DateTime.UtcNow.Date;
         await CreateTransactionAsync(masterClient, masterAccountId, masterCategoryId, today, 100m);
         await CreateTransactionAsync(linkedClient, linkedAccountId, linkedCategoryId, today, 250m);
+        await CreateInternalTransferAsync(masterClient, masterAccountId, today, 75m, "incoming");
+        await CreateInternalTransferAsync(linkedClient, linkedAccountId, today, 70m, "incoming");
+        await CreateInternalTransferAsync(linkedClient, linkedAccountId, today, 30m, "outgoing");
+        await EnableTransferAccountingAsync(linkedClient);
         await AddLinkAsync(masterId, linkedId, UserAccountLinkStatus.Active);
 
         string filter = $"filter=Start:{today:yyyy-MM-dd};End:{today:yyyy-MM-dd};";
@@ -204,14 +210,21 @@ public class ReportsControllerTests : IClassFixture<InExWebApplicationFactory>
         JsonElement ownCategory = await ownCategoryResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(250m, Assert.Single(linkedCategory.GetProperty("data").EnumerateArray()).GetProperty("value").GetDecimal());
         Assert.Equal(100m, Assert.Single(ownCategory.GetProperty("data").EnumerateArray()).GetProperty("value").GetDecimal());
+        JsonElement linkedCategoryMetadata = linkedCategory.GetProperty("metadata");
+        Assert.Equal(320m, linkedCategoryMetadata.GetProperty("totalIncome").GetDecimal());
+        Assert.Equal(30m, linkedCategoryMetadata.GetProperty("totalOutcome").GetDecimal());
+        Assert.Equal((int)InternalTransferAccountingMode.IncomeAndExpense,
+            linkedCategoryMetadata.GetProperty("internalTransferAccountingMode").GetInt32());
+        Assert.Equal(100m, ownCategory.GetProperty("metadata").GetProperty("totalIncome").GetDecimal());
 
         JsonElement history = await linkedHistoryResponse.Content.ReadFromJsonAsync<JsonElement>();
         JsonElement currentMonth = history.GetProperty("data").EnumerateArray()
             .Single(item => item.GetProperty("month").GetInt32() == today.Month);
-        Assert.Equal(250m, currentMonth.GetProperty("income").GetDecimal());
+        Assert.Equal(320m, currentMonth.GetProperty("income").GetDecimal());
+        Assert.Equal(-30m, currentMonth.GetProperty("expense").GetDecimal());
 
         JsonElement netWorth = await linkedNetWorthResponse.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(250m, Assert.Single(netWorth.GetProperty("data").EnumerateArray())
+        Assert.Equal(290m, Assert.Single(netWorth.GetProperty("data").EnumerateArray())
             .GetProperty("netWorth").GetDecimal());
     }
 
@@ -420,6 +433,20 @@ public class ReportsControllerTests : IClassFixture<InExWebApplicationFactory>
     {
         var body = await (await client.GetAsync("/api/auth/me")).Content.ReadFromJsonAsync<JsonElement>();
         return body.GetProperty("id").GetInt32();
+    }
+
+    private static async Task EnableTransferAccountingAsync(HttpClient client)
+    {
+        using var profile = await client.GetAsync("/api/auth/me");
+        profile.EnsureSuccessStatusCode();
+        JsonElement user = await profile.Content.ReadFromJsonAsync<JsonElement>();
+        using var response = await client.PutAsJsonAsync("/api/auth/me", new
+        {
+            username = user.GetProperty("username").GetString(),
+            currencyId = user.GetProperty("currencyId").GetInt32(),
+            internalTransferAccountingMode = InternalTransferAccountingMode.IncomeAndExpense,
+        });
+        response.EnsureSuccessStatusCode();
     }
 
     private async Task AddLinkAsync(int masterId, int linkedId, UserAccountLinkStatus status)

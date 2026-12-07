@@ -74,4 +74,28 @@ describe("transaction filter URL helpers", () => {
     expect(search).toContain("type%3Aincome%3B");
     expect(search).toContain("search%3Asalary%3B");
   });
+
+  it("round-trips an analytical category link with its report scope", () => {
+    const filter = {
+      ...emptyFilter,
+      accountIds: [9],
+      categoryIds: [4],
+      range: [dayjs("2026-06-01").unix(), dayjs("2026-06-30").endOf("day").unix()],
+      analyticalFlow: "expense" as const,
+      activityMode: "all" as const,
+      reportCurrency: "EUR",
+      ratePolicy: "category" as const,
+      reportEndAtStartOfDay: true,
+      reportOwnerId: 2,
+    };
+
+    const search = buildTransactionFilterSearch(filter);
+    expect(parseTransactionFilterParam(new URLSearchParams(search).get("filter"))).toEqual(filter);
+  });
+
+  it("drops malformed report criteria while preserving an ordinary type filter", () => {
+    const filter = parseTransactionFilterParam("type:income;analyticalFlow:invalid;reportCurrency:US;reportOwnerId:2.5;ratePolicy:invalid;");
+
+    expect(filter).toEqual({ ...emptyFilter, type: "income" });
+  });
 });

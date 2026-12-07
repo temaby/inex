@@ -807,6 +807,104 @@ public class TransactionsControllerTests : IClassFixture<InExWebApplicationFacto
     }
 
     [Fact]
+    public async Task AnalyticalJournalUsesTheLinkedOwnersModeAcrossPeriodsAndKeepsPhysicalTypes()
+    {
+        var viewer = await CreateAuthenticatedClientAsync();
+        var owner = await CreateAuthenticatedClientAsync();
+        var unrelated = await CreateAuthenticatedClientAsync();
+        int ownerId = await GetCurrentUserIdAsync(owner);
+        await AddUserAccountLinkAsync(await GetCurrentUserIdAsync(viewer), ownerId, UserAccountLinkStatus.Active);
+        int accountId = await CreateAccountAsync(owner, "personal-analytics");
+        int regularCategoryId = await CreateCategoryAsync(owner, "personal-analytics-regular");
+        int transferCategoryId = await GetInternalTransferCategoryIdAsync(owner);
+        DateTime current = DateTime.UtcNow.Date.AddDays(-4);
+        DateTime reference = current.AddDays(-10);
+
+        await CreateTransactionWithAmountAndCommentAsync(owner, accountId, regularCategoryId, 5000m, "income", current);
+        await CreateTransactionWithAmountAndCommentAsync(owner, accountId, regularCategoryId, -3000m, "expense", current);
+        await PostTransferAsync(1000m, "incoming", current);
+        await PostTransferAsync(1500m, "outgoing", current);
+        await PostTransferAsync(250m, "incoming", reference);
+        await PostTransferAsync(250m, "outgoing", reference);
+
+        string filters = $"linkedUserId={ownerId}&accountId={accountId}&startDate={current:yyyy-MM-dd}&endDate={current:yyyy-MM-dd}";
+        string summary = $"/api/transactions/summary?{filters}&includeCategories=true" +
+            $"&referenceStartDate={reference:yyyy-MM-dd}&referenceEndDate={reference:yyyy-MM-dd}";
+        JsonElement separate = await viewer.GetFromJsonAsync<JsonElement>(summary);
+        Assert.Equal(0, separate.GetProperty("internalTransferAccountingMode").GetInt32());
+        var legacy = Assert.Single(separate.GetProperty("currentScope").GetProperty("cashFlowBuckets").EnumerateArray());
+        Assert.Equal(5000, legacy.GetProperty("income").GetDecimal());
+        Assert.Equal(-3000, legacy.GetProperty("expense").GetDecimal());
+
+        (await owner.PutAsJsonAsync("/api/auth/me", new { username = $"analytics-owner-{ownerId}", currencyId = 1, internalTransferAccountingMode = 1 }))
+            .EnsureSuccessStatusCode();
+
+        JsonElement included = await viewer.GetFromJsonAsync<JsonElement>(summary);
+        Assert.Equal(1, included.GetProperty("internalTransferAccountingMode").GetInt32());
+        Assert.Equal(0, (await viewer.GetFromJsonAsync<JsonElement>("/api/auth/me"))
+            .GetProperty("internalTransferAccountingMode").GetInt32());
+        AssertPeriod(included.GetProperty("currentScope"), 6000m, -4500m, 1000m, 1500m);
+        AssertPeriod(included.GetProperty("previousScope"), 250m, -250m, 250m, 250m);
+        var currentCategories = included.GetProperty("currentScope").GetProperty("categoryCashFlowBuckets").EnumerateArray();
+        var system = Assert.Single(currentCategories, bucket => bucket.GetProperty("categoryId").GetInt32() == transferCategoryId);
+        Assert.Equal(1000m, system.GetProperty("income").GetDecimal());
+        Assert.Equal(-1500m, system.GetProperty("expense").GetDecimal());
+
+        foreach (var (flow, total) in new[] { ("income", 6000m), ("expense", -4500m) })
+        {
+            var results = await viewer.GetFromJsonAsync<JsonElement>($"/api/transactions?{filters}&analyticalFlow={flow}&pageSize=20&page=1");
+            var rows = results.GetProperty("data").EnumerateArray().ToArray();
+            Assert.Equal(2, rows.Length);
+            Assert.Equal(total, rows.Sum(item => item.GetProperty("amount").GetDecimal()));
+            Assert.Contains(rows, item => item.GetProperty("categoryId").GetInt32() == transferCategoryId);
+        }
+
+        var rawIncome = await viewer.GetFromJsonAsync<JsonElement>($"/api/transactions?{filters}&type=income&pageSize=20&page=1");
+        Assert.Equal(5000m, Assert.Single(rawIncome.GetProperty("data").EnumerateArray()).GetProperty("amount").GetDecimal());
+        var denied = await unrelated.GetAsync($"/api/transactions?{filters}&analyticalFlow=income&pageSize=20&page=1");
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+        async Task PostTransferAsync(decimal amount, string direction, DateTime created)
+        {
+            (await owner.PostAsJsonAsync("/api/transactions/internal-transfer", new { accountId, amount, direction, created }))
+                .EnsureSuccessStatusCode();
+        }
+
+        static void AssertPeriod(JsonElement period, decimal income, decimal expense, decimal received, decimal sent)
+        {
+            var cashFlow = Assert.Single(period.GetProperty("analyticalCashFlowBuckets").EnumerateArray());
+            var transfers = Assert.Single(period.GetProperty("internalTransferBuckets").EnumerateArray());
+            Assert.Equal(income, cashFlow.GetProperty("income").GetDecimal());
+            Assert.Equal(expense, cashFlow.GetProperty("expense").GetDecimal());
+            Assert.Equal(received, transfers.GetProperty("amountReceived").GetDecimal());
+            Assert.Equal(sent, transfers.GetProperty("amountSent").GetDecimal());
+        }
+    }
+
+    [Fact]
+    public async Task CategoryDrilldownSummaryAppliesTheSameEndTimeToThePreviousPeriod()
+    {
+        var client = await CreateAuthenticatedClientAsync();
+        int accountId = await CreateAccountAsync(client, "category-drilldown-cutoff");
+        int categoryId = await CreateCategoryAsync(client, "category-drilldown-cutoff");
+        DateTime anchor = DateTime.UtcNow.Date.AddMonths(-2);
+        DateTime currentStart = new(anchor.Year, anchor.Month, 1);
+        DateTime previousEnd = currentStart.AddDays(-1);
+        DateTime currentEnd = currentStart.AddMonths(1).AddDays(-1);
+        await CreateTransactionWithAmountAndCommentAsync(client, accountId, categoryId, 20m, "current", currentEnd.AddHours(12));
+        await CreateTransactionWithAmountAndCommentAsync(client, accountId, categoryId, 10m, "previous", previousEnd.AddHours(12));
+
+        JsonElement summary = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/transactions/summary?accountId={accountId}&categoryId={categoryId}&mode=all" +
+            $"&startDate={currentStart:yyyy-MM-dd}&endDate={currentEnd:yyyy-MM-dd}&matchPreviousEndTime=true");
+
+        Assert.Equal(0, summary.GetProperty("currentScope").GetProperty("totalCount").GetInt32());
+        var previous = summary.GetProperty("previousScope");
+        Assert.Equal(0, previous.GetProperty("totalCount").GetInt32());
+        Assert.Equal(previousEnd, previous.GetProperty("period").GetProperty("endDate").GetDateTime());
+    }
+
+    [Fact]
     public async Task LinkedRead_ActiveRelationshipDoesNotGrantDetailOrMutationAccess()
     {
         var masterClient = await CreateAuthenticatedClientAsync();

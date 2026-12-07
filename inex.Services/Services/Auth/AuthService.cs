@@ -183,6 +183,15 @@ public class AuthService : IAuthService
             : new UserAccountLinkState("linked", masterAccount, Array.Empty<UserAccountSummary>());
     }
 
+    public async Task<InternalTransferAccountingMode> GetInternalTransferAccountingModeAsync(int userId, CancellationToken ct = default)
+    {
+        return await _db.Users.AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => (InternalTransferAccountingMode?)user.InternalTransferAccountingMode)
+            .SingleOrDefaultAsync(ct)
+            ?? throw new ResourceNotFoundException($"User {userId} not found.");
+    }
+
     public async Task<AuthResult> UpdateProfileAsync(int userId, UpdateProfileRequest request, CancellationToken ct = default)
     {
         var user = await _userManager.FindByIdAsync(userId.ToString())
@@ -191,6 +200,10 @@ public class AuthService : IAuthService
         user.UserName = request.Username;
         user.CurrencyId = request.CurrencyId;
         user.LanguageCode = request.LanguageCode;
+        if (request.InternalTransferAccountingMode is { } accountingMode)
+        {
+            user.InternalTransferAccountingMode = accountingMode;
+        }
 
         var result = await _userManager.UpdateAsync(user);
         if (!result.Succeeded)

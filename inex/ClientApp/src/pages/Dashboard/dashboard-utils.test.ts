@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  buildDashboardCategorySlices,
-  buildDashboardTransactionFilter,
-} from "./dashboard-utils";
+import { buildDashboardCategorySlices, hasDashboardCategoryChildren } from "./dashboard-utils";
 
 const categories = [
   { id: 1, name: "Food", parentId: null, isSystem: false },
@@ -17,10 +14,14 @@ const reportData = [
   { id: 2, name: "Groceries", parentId: 1, value: -500 },
   { id: 3, name: "Dining", parentId: 1, value: -150 },
   { id: 4, name: "Salary", parentId: null, value: 2400 },
-  { id: 99, name: "Transfer", parentId: null, isSystem: true, value: -100 },
 ];
 
 describe("Dashboard category helpers", () => {
+  it("keeps analytical system category slices as journal links even when legacy children exist", () => {
+    expect(hasDashboardCategoryChildren([...categories, { id: 100, parentId: 99 }], 99)).toBe(false);
+    expect(hasDashboardCategoryChildren(categories, 1)).toBe(true);
+  });
+
   it("aggregates expense children into their parent", () => {
     expect(buildDashboardCategorySlices({
       categories,
@@ -96,15 +97,17 @@ describe("Dashboard category helpers", () => {
     ]);
   });
 
-  it("excludes activity anywhere below a system category", () => {
-    const systemChild = { id: 100, name: "Transfer fee", parentId: 99, isSystem: false };
-    expect(buildDashboardCategorySlices({
-      categories: [...categories, systemChild],
-      reportData: [{ ...systemChild, value: -20 }],
-      flow: "expense",
-      mode: "parent",
+  it("labels the same server-classified internal transfer category in both distributions", () => {
+    const options = {
+      categories: [...categories, { id: 100, name: "Internal transfer", isSystem: true, systemCode: "internal-transfer" }],
+      reportData: [{ id: 100, value: 100 }, { id: 100, value: -100 }],
+      mode: "parent" as const,
       otherLabel: "Other",
-    })).toEqual([]);
+    };
+    expect(buildDashboardCategorySlices({ ...options, flow: "expense", internalTransferLabel: "Sent" }))
+      .toEqual([expect.objectContaining({ id: 100, label: "Sent", amount: 100, categoryIds: [100] })]);
+    expect(buildDashboardCategorySlices({ ...options, flow: "income", internalTransferLabel: "Received" }))
+      .toEqual([expect.objectContaining({ id: 100, label: "Received", amount: 100, categoryIds: [100] })]);
   });
 
   it("adds parent context in child mode and groups overflow into Other", () => {
@@ -129,13 +132,4 @@ describe("Dashboard category helpers", () => {
     expect(slices[8]).toMatchObject({ isOther: true, label: "Other", categoryIds: [18, 19] });
   });
 
-  it("builds a current-period transaction filter", () => {
-    expect(buildDashboardTransactionFilter({
-      accountIds: [3, 7],
-      categoryIds: [2, 5],
-      flow: "expense",
-      startDate: "2026-09-01",
-      endDate: "2026-09-30",
-    })).toBe("accountIds:3,7;categoryIds:2,5;start:2026-09-01;end:2026-09-30;type:expense;");
-  });
 });

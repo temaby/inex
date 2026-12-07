@@ -145,6 +145,12 @@
       "savedLanguage": "Текущий язык",
       "savedCurrency": "Текущая валюта"
     },
+    "transferAccounting": {
+      "label": "Учёт внутренних переводов",
+      "description": "Настройте учёт переводов между связанными пользователями в личной статистике. Входящие переводы могут учитываться как доходы, а исходящие — как расходы. Для семейной статистики действуют прежние правила.",
+      "separate": "Учитывать отдельно",
+      "incomeAndExpense": "Включать в доходы и расходы"
+    },
     "security": {
       "eyebrow": "Пароль",
       "title": "Изменение пароля",
@@ -320,6 +326,9 @@
     "add": "Добавить",
     "addTransaction": "Добавить транзакцию",
     "filter": "Фильтр",
+    "analyticalIncome": "Доходы в статистике",
+    "analyticalExpense": "Расходы в статистике",
+    "analyticalCashFlow": "Доходы и расходы в статистике",
     "filters": "Фильтры",
     "accountBalances": "Избранные счета",
     "accountBalancesSubtitle": "Текущие остатки. Выберите счета, чтобы отфильтровать операции.",
@@ -1023,6 +1032,9 @@
     "expense": "Расход",
     "internalTransfers": "Внутренние переводы",
     "internalTransfersReceived": "Получено",
+    "internalTransfersIncluded": "Внутренние переводы уже включены в суммы доходов и расходов.",
+    "internalTransfersIncomingBreakdown": "Входящие внутренние переводы",
+    "internalTransfersOutgoingBreakdown": "Исходящие внутренние переводы",
     "internalTransfersSent": "Отправлено",
     "internalTransfersNetChange": "Чистое изменение",
     "internalTransfersCount": "Транзакции",
@@ -1145,6 +1157,7 @@
     "new_password.min_length": "Новый пароль должен содержать не менее 8 символов",
     "invite_token.required": "Инвайт-токен обязателен",
     "language_code.invalid": "Неверный код языка",
+    "internal_transfer_accounting_mode.invalid": "Выберите доступный вариант учёта внутренних переводов.",
     "internal-transfer-pending": "Сначала отмените ожидающий запрос перевода, затем измените или удалите операцию либо её счёт.",
     "internal-transfer-concurrent-change": "Запрос изменён одновременно с вашим действием. Обновите данные и повторите попытку.",
     "internal-transfer-already-decided": "По запросу уже принято другое решение. Обновите данные.",

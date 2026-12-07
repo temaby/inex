@@ -10,8 +10,10 @@ import BasicPage from "../layouts/BasicPage";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
 import { AccountResponse, useGetAccountsQuery, useGetAccountsSummaryQuery } from "../store/accounts/accounts-api";
 import { CategoryResponse, useGetCategoriesQuery } from "../store/categories/categories-api";
+import { linkedAccountActions } from "../store/linkedAccount/linked-account-slice";
 import { useGetTransactionsSummaryQuery } from "../store/transactions/transactions-api";
 import { fetchRatesForRange } from "../store/rates/rates-action";
+import { useScopedRangeRates } from "../store/rates/useScopedRangeRates";
 import { normalizeTransactionFilter, transactionsActions, transactionsDefaultFilter, type TransactionFilter } from "../store/transactions/transactions-slice";
 import {
     InExButton,
@@ -35,6 +37,7 @@ import {
     formatTransactionMonthLabel,
     formatTransactionPeriodLabel,
     getAccountBalanceConversionResult,
+    getAnalyticalCashFlowBuckets,
     getCashFlowConversionResult,
     getCurrentTransactionMonthRange,
     isCurrentOrFutureTransactionMonth,
@@ -88,16 +91,25 @@ const Transactions = () => {
     const navigate = useNavigate();
     const location = useLocation();
 
-    const queryParams = new URLSearchParams(location.search);
-    const filterParam = queryParams.get("filter");
+    const filterParam = new URLSearchParams(location.search).get("filter");
+    const canonicalFilter = useMemo(() => normalizeTransactionFilter(
+        parseTransactionFilterParam(filterParam) ?? {
+            ...transactionsDefaultFilter,
+            range: getCurrentTransactionMonthRange(),
+        },
+    ), [filterParam]);
 
     const userId = useAppSelector(state => state.auth.user?.id);
     const userCurrencyId = useAppSelector(state => state.auth.user?.currencyId);
-    const selectedLinkedUserId = useAppSelector(state => state.linkedAccount.selectedLinkedUserId);
+    const workspaceLinkedUserId = useAppSelector(state => state.linkedAccount.selectedLinkedUserId);
+    const selectedLinkedUserId = canonicalFilter.reportOwnerId === undefined
+        ? workspaceLinkedUserId
+        : canonicalFilter.reportOwnerId === userId ? null : canonicalFilter.reportOwnerId;
     const selectedLinkedAccount = useAppSelector(state => state.linkedAccount.linkState?.linkedAccounts.find(
-        account => account.id === state.linkedAccount.selectedLinkedUserId,
+        account => account.id === selectedLinkedUserId,
     ));
     const isLinkedMode = selectedLinkedUserId !== null;
+    const isPinnedLinkedReport = isLinkedMode && canonicalFilter.reportOwnerId !== undefined;
     const dataOwnerId = selectedLinkedUserId ?? userId;
 
     const {
@@ -195,12 +207,6 @@ const Transactions = () => {
         }
     }, [accountBalancesPinned, accountBalancesRailVisible]);
 
-    const canonicalFilter = useMemo(() => normalizeTransactionFilter(
-        parseTransactionFilterParam(filterParam) ?? {
-            ...transactionsDefaultFilter,
-            range: getCurrentTransactionMonthRange(),
-        },
-    ), [filterParam]);
     const activeMonthRange = canonicalFilter.range;
     const isWholeMonth = isWholeTransactionMonthRange(activeMonthRange);
     const activeMonthRangeKey = activeMonthRange.join(":");
@@ -209,10 +215,25 @@ const Transactions = () => {
     const summaryQuery = useGetTransactionsSummaryQuery({
         filter: canonicalFilter,
         linkedUserId: selectedLinkedUserId,
+        sessionUserId: userId,
+    }, {
+        refetchOnMountOrArgChange: selectedLinkedUserId !== null,
+        refetchOnFocus: selectedLinkedUserId !== null,
     });
+    const reportValidation = useMemo(() => ({
+        scope: `${userId}:${selectedLinkedUserId}`, startedAt: Date.now(),
+    }), [selectedLinkedUserId, userId]);
+    const [validatedReport, setValidatedReport] = useState<typeof reportValidation>();
+    const { fulfilledTimeStamp } = summaryQuery;
+    useEffect(() => {
+        if (isPinnedLinkedReport && !summaryQuery.isFetching && !summaryQuery.isError
+            && fulfilledTimeStamp !== undefined && fulfilledTimeStamp >= reportValidation.startedAt) {
+            setValidatedReport(reportValidation);
+        }
+    }, [fulfilledTimeStamp, isPinnedLinkedReport, reportValidation, summaryQuery.isError, summaryQuery.isFetching]);
     const summaryData = summaryQuery.currentData;
     const summaryInitialLoading = summaryQuery.isLoading || (summaryQuery.isFetching && summaryData === undefined);
-    const baseCurrency = summaryData?.baseCurrency ?? selectedLinkedAccount?.baseCurrency ?? "USD";
+    const baseCurrency = canonicalFilter.reportCurrency ?? summaryData?.baseCurrency ?? selectedLinkedAccount?.baseCurrency ?? "USD";
     // Keep the known reporting currency while a different ledger filter loads,
     // but never carry that context across owners or profile currency changes.
     const balanceCurrencyKey = `${userId}:${selectedLinkedUserId ?? "self"}:${userCurrencyId}`;
@@ -237,20 +258,29 @@ const Transactions = () => {
         if (!currentPeriod) return null;
 
         const needsCachedRateForCashFlow = [summaryData.currentScope, summaryData.previousScope]
-            .flatMap(scope => scope?.cashFlowBuckets ?? [])
+            .flatMap(scope => scope ? getAnalyticalCashFlowBuckets(scope) : [])
             .some(bucket => (bucket.income !== 0 || bucket.expense !== 0) && bucket.currency !== baseCurrency);
-        if (!needsCachedRateForCashFlow) return null;
+        const needsCachedRateForTurnover = canonicalFilter.type === "internalTransfer"
+            && summaryData.currentScope.internalTransferBuckets?.some(bucket =>
+                (bucket.amountReceived !== 0 || bucket.amountSent !== 0) && bucket.currency !== baseCurrency);
+        if (!needsCachedRateForCashFlow && !needsCachedRateForTurnover) return null;
 
         const startDate = summaryData.previousScope?.period?.startDate.slice(0, 10) ?? currentPeriod.startDate.slice(0, 10);
         const endDate = currentPeriod.endDate.slice(0, 10);
         return { startDate, endDate, key: `${selectedLinkedUserId ?? "self"}:${startDate}:${endDate}` };
-    }, [baseCurrency, selectedLinkedUserId, summaryData]);
+    }, [baseCurrency, canonicalFilter.type, selectedLinkedUserId, summaryData]);
     const cachedRateRangeKey = cachedRateRange?.key;
     const cachedRateStartDate = cachedRateRange?.startDate;
     const cachedRateEndDate = cachedRateRange?.endDate;
-    const cachedExchangeRates = cachedRatesCompletedKey === cachedRateRangeKey
-        ? cachedExchangeRateItems
-        : [];
+    const usesReportRates = canonicalFilter.reportCurrency !== undefined || canonicalFilter.ratePolicy !== undefined;
+    const reportRates = useScopedRangeRates(
+        usesReportRates && cachedRateRangeKey !== undefined,
+        cachedRateStartDate ?? "", cachedRateEndDate ?? "", userId, selectedLinkedUserId, baseCurrency, true,
+        { currency: canonicalFilter.reportCurrency, ratePolicy: canonicalFilter.ratePolicy === "category" ? "category" : undefined },
+    );
+    const cachedExchangeRates = usesReportRates ? reportRates.items
+        : cachedRatesCompletedKey === cachedRateRangeKey ? cachedExchangeRateItems : [];
+    const conversionPolicy = reportRates.failed ? undefined : canonicalFilter.ratePolicy;
     const accountBalanceConversion = useMemo(
         () => balanceBaseCurrency
             ? getAccountBalanceConversionResult(accountBalances, balanceBaseCurrency, currentBalanceRates.items)
@@ -259,15 +289,15 @@ const Transactions = () => {
     );
     const currentConversion = useMemo(
         () => summaryData
-            ? getCashFlowConversionResult(summaryData.currentScope, baseCurrency, cachedExchangeRates)
+            ? getCashFlowConversionResult(summaryData.currentScope, baseCurrency, cachedExchangeRates, conversionPolicy)
             : null,
-        [baseCurrency, cachedExchangeRates, summaryData],
+        [baseCurrency, cachedExchangeRates, conversionPolicy, summaryData],
     );
     const previousConversion = useMemo(
         () => summaryData?.previousScope
-            ? getCashFlowConversionResult(summaryData.previousScope, baseCurrency, cachedExchangeRates)
+            ? getCashFlowConversionResult(summaryData.previousScope, baseCurrency, cachedExchangeRates, conversionPolicy)
             : null,
-        [baseCurrency, cachedExchangeRates, summaryData],
+        [baseCurrency, cachedExchangeRates, conversionPolicy, summaryData],
     );
     const scopedMetrics = summaryData
         ? {
@@ -279,6 +309,7 @@ const Transactions = () => {
             typeCounts: summaryData.currentScope.typeCounts,
         }
         : emptyLedgerMetrics;
+    const analyticalTypeCounts = summaryData?.currentScope.analyticalTypeCounts ?? scopedMetrics.typeCounts;
     const viewTypeCounts = summaryData?.viewTypeCounts ?? emptyLedgerMetrics.typeCounts;
     const activeAdditionalType = additionalFilterTypes.find(type => type === canonicalFilter.type);
     const periodLabel = useMemo(
@@ -299,9 +330,9 @@ const Transactions = () => {
     );
 
     useEffect(() => {
-        if (!cachedRateRangeKey || !cachedRateStartDate || !cachedRateEndDate) return;
+        if (usesReportRates || !cachedRateRangeKey || !cachedRateStartDate || !cachedRateEndDate) return;
         dispatch(fetchRatesForRange(cachedRateStartDate, cachedRateEndDate, selectedLinkedUserId));
-    }, [cachedRateEndDate, cachedRateRangeKey, cachedRateStartDate, dispatch, selectedLinkedUserId]);
+    }, [cachedRateEndDate, cachedRateRangeKey, cachedRateStartDate, dispatch, selectedLinkedUserId, usesReportRates]);
 
     const applyServerFilter = useCallback((nextFilter: TransactionFilter, replace = true) => {
         const normalizedFilter = normalizeTransactionFilter(nextFilter);
@@ -318,19 +349,32 @@ const Transactions = () => {
         });
     };
 
-    const previousDataOwnerId = useRef(dataOwnerId);
+    const previousWorkspaceLinkedUserId = useRef(workspaceLinkedUserId);
     useEffect(() => {
-        if (previousDataOwnerId.current === dataOwnerId) return;
+        if (previousWorkspaceLinkedUserId.current === workspaceLinkedUserId) {
+            if (canonicalFilter.reportOwnerId !== undefined && selectedLinkedUserId !== workspaceLinkedUserId
+                && (selectedLinkedUserId === null || selectedLinkedAccount)) {
+                previousWorkspaceLinkedUserId.current = selectedLinkedUserId;
+                dispatch(linkedAccountActions.selectLinkedUser(selectedLinkedUserId));
+            }
+            return;
+        }
 
-        previousDataOwnerId.current = dataOwnerId;
+        previousWorkspaceLinkedUserId.current = workspaceLinkedUserId;
         setAddDrawerState("closed");
         setFilterDrawerOpen(false);
         applyServerFilter({
             ...canonicalFilter,
             accountIds: [],
             categoryIds: [],
+            reportOwnerId: undefined,
+            reportCurrency: undefined,
+            ratePolicy: undefined,
+            reportEndAtStartOfDay: undefined,
+            activityMode: undefined,
+            analyticalFlow: undefined,
         });
-    }, [applyServerFilter, canonicalFilter, dataOwnerId]);
+    }, [applyServerFilter, canonicalFilter, dispatch, selectedLinkedAccount, selectedLinkedUserId, workspaceLinkedUserId]);
 
     useEffect(() => {
         dispatch(transactionsActions.setFilter({ filter: canonicalFilter }));
@@ -351,6 +395,7 @@ const Transactions = () => {
             applyServerFilter({
                 ...canonicalFilter,
                 range: pendingMonthRange,
+                reportEndAtStartOfDay: undefined,
             }, false);
         }, MONTH_FILTER_COMMIT_DELAY_MS);
 
@@ -386,8 +431,9 @@ const Transactions = () => {
         applyServerFilter({
             ...transactionsDefaultFilter,
             range: getCurrentTransactionMonthRange(),
+            reportOwnerId: canonicalFilter.reportOwnerId,
         }, true);
-    }, [applyServerFilter]);
+    }, [applyServerFilter, canonicalFilter.reportOwnerId]);
 
     const clearServerFilter = useCallback((nextFilter: TransactionFilter) => {
         applyServerFilter(nextFilter, true);
@@ -438,6 +484,19 @@ const Transactions = () => {
             });
         }
 
+        if (canonicalFilter.analyticalFlow) {
+            const analyticalLabel = {
+                income: "transactions.analyticalIncome",
+                expense: "transactions.analyticalExpense",
+                cashflow: "transactions.analyticalCashFlow",
+            }[canonicalFilter.analyticalFlow];
+            next.push({
+                key: "analyticalFlow",
+                label: t(analyticalLabel),
+                onClear: () => applyServerFilter({ ...canonicalFilter, analyticalFlow: undefined }),
+            });
+        }
+
         if (canonicalFilter.search !== "") {
             next.push({
                 key: "search",
@@ -482,16 +541,18 @@ const Transactions = () => {
             next.push({
                 key: "date",
                 label: `${t("transactions.date")}: ${periodLabel}`,
-                onClear: () => clearServerFilter({ ...canonicalFilter, range: getCurrentTransactionMonthRange() }),
+                onClear: () => clearServerFilter({
+                    ...canonicalFilter, range: getCurrentTransactionMonthRange(), reportEndAtStartOfDay: undefined,
+                }),
             });
         }
 
         return next;
     }, [allAccounts, allCategories, applyServerFilter, canonicalFilter, clearServerFilter, isWholeMonth, periodLabel, t]);
 
-    const conversionLoading = cachedRateRangeKey !== undefined
-        && (cachedRatesLoading || cachedRatesCompletedKey !== cachedRateRangeKey);
-    const currentConversionUnavailable = !conversionLoading && summaryData !== undefined && currentConversion?.isComplete === false;
+    const conversionLoading = usesReportRates ? reportRates.loading
+        : cachedRateRangeKey !== undefined && (cachedRatesLoading || cachedRatesCompletedKey !== cachedRateRangeKey);
+    const currentConversionUnavailable = !conversionLoading && (summaryQuery.isError || currentConversion?.isComplete === false);
     const previousPeriod = summaryData?.previousScope?.period;
     const previousPeriodLabel = previousPeriod
         ? isWholeMonth
@@ -551,14 +612,14 @@ const Transactions = () => {
             value: currentConversionUnavailable ? null : Math.abs(scopedMetrics.income),
             kind: "income" as MoneyKind,
             signage: "negative-only" as Signage,
-            sub: t("transactions.kpi.transactionCount", { count: scopedMetrics.typeCounts.income }),
+            sub: t("transactions.kpi.transactionCount", { count: analyticalTypeCounts.income }),
         },
         {
             label: t("transactions.kpi.expenses"),
             value: currentConversionUnavailable ? null : Math.abs(scopedMetrics.expense),
             kind: "expense" as MoneyKind,
             signage: "negative-only" as Signage,
-            sub: t("transactions.kpi.transactionCount", { count: scopedMetrics.typeCounts.expense }),
+            sub: t("transactions.kpi.transactionCount", { count: analyticalTypeCounts.expense }),
         },
         {
             label: t(isWholeMonth ? "transactions.kpi.monthResult" : "transactions.kpi.netFlow"),
@@ -656,6 +717,17 @@ const Transactions = () => {
         />
     );
 
+    if (isPinnedLinkedReport && (validatedReport !== reportValidation || summaryQuery.isError)) {
+        return (
+            <BasicPage frame="management" title={t("transactions.title")} subtitle={t("transactions.subtitle")}>
+                {summaryQuery.isError
+                    ? <Alert message={t("transactions.error.loadFailure")} showIcon type="error"
+                        action={<InExButton kind="ghost" onClick={() => summaryQuery.refetch()} size="sm">{t("transactions.error.retry")}</InExButton>} />
+                    : <div className="transactions-loading" role="status">{t("transactions.loading.initial")}</div>}
+            </BasicPage>
+        );
+    }
+
     return (
         <>
             <BasicPage frame="management" title={t("transactions.title")} subtitle={t("transactions.subtitle")} extra={headerActions}>
@@ -745,7 +817,9 @@ const Transactions = () => {
 
                         <div aria-label={t("transactions.type")} className="transactions-ledger-controls" role="group">
                             <SegmentedControl
-                                onChange={(value) => applyServerFilter({ ...canonicalFilter, type: value as TransactionFilter["type"] })}
+                                onChange={(value) => applyServerFilter({
+                                    ...canonicalFilter, type: value as TransactionFilter["type"], analyticalFlow: undefined,
+                                })}
                                 options={[
                                     { key: "all", label: `${t("transactions.all")} ${viewTypeCounts.all}` },
                                     { key: "income", label: `${t("transactions.income")} ${viewTypeCounts.income}` },
@@ -769,7 +843,7 @@ const Transactions = () => {
                                         onClick: ({ domEvent }) => {
                                             // Cancel Enter's default action before returning focus to the trigger.
                                             domEvent.preventDefault();
-                                            applyServerFilter({ ...canonicalFilter, type });
+                                            applyServerFilter({ ...canonicalFilter, type, analyticalFlow: undefined });
                                             setMoreTypesOpen(false);
                                             moreTypesButton.current?.focus();
                                         },
@@ -817,7 +891,8 @@ const Transactions = () => {
                         )}
 
                         <TransactionList
-                            accounts={activeAccounts}
+                            key={canonicalFilter.analyticalFlow ? summaryData?.internalTransferAccountingMode ?? 0 : "physical"}
+                            accounts={canonicalFilter.activityMode === "all" ? allAccounts : activeAccounts}
                             baseCurrency={baseCurrency}
                             categories={allCategories}
                             cachedExchangeRates={cachedExchangeRates}
@@ -874,11 +949,11 @@ const Transactions = () => {
                 width={480}
             >
                 <TransactionFilterForm
-                    accounts={activeAccounts}
-                    categories={activeCategories}
+                    accounts={canonicalFilter.activityMode === "all" ? allAccounts : activeAccounts}
+                    categories={canonicalFilter.activityMode === "all" ? allCategories : activeCategories}
                     filter={canonicalFilter}
                     onApply={(nextFilter) => {
-                        applyServerFilter(nextFilter);
+                        applyServerFilter({ ...nextFilter, reportOwnerId: canonicalFilter.reportOwnerId });
                         setFilterDrawerOpen(false);
                     }}
                 />

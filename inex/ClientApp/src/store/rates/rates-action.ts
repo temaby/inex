@@ -5,14 +5,20 @@ import { ratesActions } from "./rates-slice";
 import type { AppDispatch, RootState } from "../index";
 import type { ExchangeRateItem } from "./rates-slice";
 
+export interface ReportRateContext {
+  currency?: string;
+  ratePolicy?: "category";
+}
+
 // Shared request behavior for independently scoped consumers; this does not mutate Redux caches.
 export const requestCachedRatesForRange = async (
   startDate: string,
   endDate: string,
   linkedUserId?: number | null,
+  reportContext?: ReportRateContext,
 ): Promise<ExchangeRateItem[]> => {
   const { data } = await apiClient.get("/exchange/rates/cached", {
-    params: { startDate, endDate, linkedUserId: linkedUserId ?? undefined },
+    params: { startDate, endDate, linkedUserId: linkedUserId ?? undefined, ...reportContext },
   });
   return data.data || [];
 };

@@ -253,6 +253,11 @@ namespace inex.Data.Migrations
                     b.Property<bool>("EmailConfirmed")
                         .HasColumnType("tinyint(1)");
 
+                    b.Property<int>("InternalTransferAccountingMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("LanguageCode")
                         .HasColumnType("longtext");
 

@@ -42,10 +42,11 @@ public partial class ReportService : Service, IReportService
 
     public async Task<ListResponse<MonthlyHistoryResponse>> GetMonthlyHistory(int userId, int year, string currency, CancellationToken ct = default)
     {
-        var start = new DateTime(year, 1, 1);
-        var end = new DateTime(year, 12, 31);
+        var start = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(year, 12, 31, 0, 0, 0, DateTimeKind.Utc);
         DateTime today = _clock.UtcNow.Date;
         DateTime lastActivityDate = end < today ? end : today;
+        InternalTransferAccountingMode accountingMode = GetInternalTransferAccountingMode(userId);
         if (string.IsNullOrEmpty(currency))
         {
             currency = GetUserBaseCurrency(userId);
@@ -57,10 +58,11 @@ public partial class ReportService : Service, IReportService
             ["end"] = lastActivityDate.AddTicks(TimeSpan.TicksPerDay - 1).ToString("yyyy-MM-dd HH:mm:ss.fffffff")
         };
         var accounts = _accountService.Get(userId, ActivityMode.ALL).Data.ToDictionary(account => account.Id);
-        var systemCategoryIds = _categoryService.Get(userId, ActivityMode.ALL).Data
-            .Where(category => category.IsSystem).Select(category => category.Id).ToHashSet();
+        var systemCategories = _categoryService.Get(userId, ActivityMode.ALL).Data
+            .Where(category => category.IsSystem).ToDictionary(category => category.Id);
         var transactions = _transactionService.Get(userId, ActivityMode.ALL, filters).Data
-            .Where(transaction => !systemCategoryIds.Contains(transaction.CategoryId))
+            .Where(transaction => !systemCategories.TryGetValue(transaction.CategoryId, out CategoryResponse? category)
+                || PersonalCashFlow.Includes(category.IsSystem, category.SystemCode, transaction.Amount, accountingMode))
             .Select(transaction => (Transaction: transaction, Currency: accounts.GetValueOrDefault(transaction.AccountId)?.Currency ?? currency))
             .ToList();
 
@@ -83,6 +85,8 @@ public partial class ReportService : Service, IReportService
 
         for (int month = 1; month <= 12; month++)
         {
+            DateTime monthStart = new(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
+            DateTime monthEnd = monthStart.AddDays(DateTime.DaysInMonth(year, month) - 1);
             decimal income = 0;
             decimal expense = 0;
 
@@ -107,9 +111,13 @@ public partial class ReportService : Service, IReportService
             result.Add(new MonthlyHistoryResponse
             {
                 Month = month,
-                MonthName = new DateTime(year, month, 1).ToString("MMM"),
+                MonthName = monthStart.ToString("MMM"),
                 Income = income,
-                Expense = expense
+                Expense = expense,
+                InternalTransferAccountingMode = accountingMode,
+                PeriodEnd = monthStart <= lastActivityDate
+                    ? (monthEnd < lastActivityDate ? monthEnd : lastActivityDate).AddTicks(TimeSpan.TicksPerDay - 1)
+                    : null
             });
         }
 
@@ -120,6 +128,7 @@ public partial class ReportService : Service, IReportService
     {
         DateTime start = FilterHelper.GetDateTimeFromFilter(filters, nameof(ReportMetadata.Start), new DateTime(2014, 01, 01));
         DateTime end = FilterHelper.GetDateTimeFromFilter(filters, nameof(ReportMetadata.End), new DateTime(2014, 01, 01));
+        InternalTransferAccountingMode accountingMode = GetInternalTransferAccountingMode(userId);
 
         IEnumerable<ExchangeRateResponse> rates = (await _exchangeRateService.Get(userId, start, end, currency, ct)).Data;
         var rateMap = new Dictionary<(string, DateTime), ExchangeRateResponse>();
@@ -129,7 +138,6 @@ public partial class ReportService : Service, IReportService
         var allCategories = _categoryService.Get(userId, ActivityMode.ALL).Data.ToList();
         var categoriesById = allCategories.ToDictionary(category => category.Id);
         var categories = allCategories.Where(i => !i.IsSystem).ToList();
-        var categoryIds = categories.Select(c => c.Id).ToHashSet();
         IEnumerable<TransactionResponse> transactions = _transactionService.Get(userId, ActivityMode.ALL, filters).Data;
 
         var categoryValues = new Dictionary<int, decimal>();
@@ -142,7 +150,11 @@ public partial class ReportService : Service, IReportService
 
         foreach (TransactionResponse transaction in transactions)
         {
-            if (!accounts.TryGetValue(transaction.AccountId, out var account)) continue;
+            if (!accounts.TryGetValue(transaction.AccountId, out var account)
+                || !categoriesById.TryGetValue(transaction.CategoryId, out CategoryResponse? category))
+            {
+                continue;
+            }
 
             var transactionCurrency = account.Currency ?? transaction.AccountCurrency;
             decimal amount = transaction.Amount;
@@ -153,8 +165,7 @@ public partial class ReportService : Service, IReportService
                 amount = transaction.Amount / rate.Rate;
             }
 
-            if (categoriesById.TryGetValue(transaction.CategoryId, out CategoryResponse? category)
-                && IsInternalTransfer(category))
+            if (IsInternalTransfer(category))
             {
                 internalTransferCount++;
                 internalTransferNetChange += amount;
@@ -168,7 +179,7 @@ public partial class ReportService : Service, IReportService
                 }
             }
 
-            if (categoryIds.Contains(transaction.CategoryId))
+            if (PersonalCashFlow.Includes(category.IsSystem, category.SystemCode, transaction.Amount, accountingMode))
             {
                 if (amount > 0)
                 {
@@ -180,7 +191,7 @@ public partial class ReportService : Service, IReportService
                 }
             }
 
-            if (categoryIds.Contains(transaction.CategoryId))
+            if (!category.IsSystem)
             {
                 categoryValues[transaction.CategoryId] = categoryValues.GetValueOrDefault(transaction.CategoryId) + amount;
             }
@@ -196,6 +207,8 @@ public partial class ReportService : Service, IReportService
                 End = end,
                 TotalIncome = totalIncome,
                 TotalOutcome = totalOutcome,
+                InternalTransferAccountingMode = accountingMode,
+                InternalTransferCategoryId = allCategories.FirstOrDefault(IsInternalTransfer)?.Id,
                 InternalTransfers = new InternalTransferSummary
                 {
                     AmountReceived = internalTransferReceived,
@@ -339,6 +352,9 @@ public partial class ReportService : Service, IReportService
                 throw new ValidationFailedException("One or more selected linked users are unavailable.");
             }
         }
+        InternalTransferAccountingMode accountingMode = requestedLinkedUserIds.Length == 0
+            ? GetInternalTransferAccountingMode(userId)
+            : InternalTransferAccountingMode.Separate;
 
         var filters = new Dictionary<string, string>
         {
@@ -399,26 +415,46 @@ public partial class ReportService : Service, IReportService
             return amount / rate.Rate;
         }
 
-        var monthlyTransactions = transactions
-            .Where(item => item.Transaction.Created >= monthStart && item.Transaction.Created <= monthEnd)
-            .ToList();
+        var reportTransactions = new List<MonthlyReportTransaction>();
+        decimal internalTransferReceived = 0;
+        decimal internalTransferSent = 0;
+        int internalTransferCount = 0;
+        foreach (var (participantId, transaction) in transactions)
+        {
+            if (transaction.Created < monthStart || transaction.Created > monthEnd
+                || !categoriesByUser[participantId].TryGetValue(transaction.CategoryId, out CategoryResponse? category))
+            {
+                continue;
+            }
 
-        var reportTransactions = monthlyTransactions
-            .Where(item => categoriesByUser[item.UserId].TryGetValue(item.Transaction.CategoryId, out CategoryResponse? category) && !category.IsSystem)
-            .Select(item => new MonthlyReportTransaction(
-                item.Transaction.Id,
-                item.UserId,
-                item.Transaction.CategoryId,
-                item.Transaction.Created,
-                BuildCategoryPath(categoriesByUser[item.UserId][item.Transaction.CategoryId], categoriesByUser[item.UserId]),
-                item.Transaction.Comment,
-                ConvertAmount(item.Transaction.Amount, item.Transaction.AccountId, item.Transaction.Created)))
-            .ToList();
+            bool isInternalTransfer = IsInternalTransfer(category);
+            bool includeInCashFlow = PersonalCashFlow.Includes(category.IsSystem, category.SystemCode, transaction.Amount, accountingMode);
+            if (!isInternalTransfer && !includeInCashFlow)
+            {
+                continue;
+            }
 
-        var internalTransfers = monthlyTransactions
-            .Where(item => categoriesByUser[item.UserId].TryGetValue(item.Transaction.CategoryId, out CategoryResponse? category) && IsInternalTransfer(category))
-            .Select(item => ConvertAmount(item.Transaction.Amount, item.Transaction.AccountId, item.Transaction.Created))
-            .ToList();
+            decimal amount = ConvertAmount(transaction.Amount, transaction.AccountId, transaction.Created);
+            if (isInternalTransfer)
+            {
+                internalTransferCount++;
+                internalTransferReceived += Math.Max(0, amount);
+                internalTransferSent += Math.Max(0, -amount);
+            }
+
+            if (includeInCashFlow)
+            {
+                reportTransactions.Add(new MonthlyReportTransaction(
+                    transaction.Id,
+                    participantId,
+                    transaction.CategoryId,
+                    transaction.Created,
+                    BuildCategoryPath(category, categoriesByUser[participantId]),
+                    transaction.Comment,
+                    amount,
+                    isInternalTransfer));
+            }
+        }
 
         decimal totalIncome = reportTransactions.Where(transaction => transaction.Amount > 0).Sum(transaction => transaction.Amount);
         decimal totalExpenses = Math.Abs(reportTransactions.Where(transaction => transaction.Amount < 0).Sum(transaction => transaction.Amount));
@@ -453,12 +489,13 @@ public partial class ReportService : Service, IReportService
             ClosingBalance = closingBalance,
             IncomeCategories = incomeCategories,
             ExpenseCategories = expenseCategories,
+            InternalTransferAccountingMode = accountingMode,
             InternalTransfers = new InternalTransferSummary
             {
-                AmountReceived = internalTransfers.Where(amount => amount > 0).Sum(),
-                AmountSent = Math.Abs(internalTransfers.Where(amount => amount < 0).Sum()),
-                NetChange = internalTransfers.Sum(),
-                TransactionCount = internalTransfers.Count
+                AmountReceived = internalTransferReceived,
+                AmountSent = internalTransferSent,
+                NetChange = internalTransferReceived - internalTransferSent,
+                TransactionCount = internalTransferCount
             },
             LargestExpenses = reportTransactions
                 .Where(transaction => transaction.Amount < 0)
@@ -494,6 +531,12 @@ public partial class ReportService : Service, IReportService
             .Key;
     }
 
+    private InternalTransferAccountingMode GetInternalTransferAccountingMode(int userId) => DbInEx.UserRepository
+        .Get(true)
+        .Where(user => user.Id == userId)
+        .Select(user => user.InternalTransferAccountingMode)
+        .Single();
+
     private static DateTime GetMonthEnd(DateTime month)
     {
         return new DateTime(month.Year, month.Month, 1).AddMonths(1).AddDays(-1);
@@ -506,21 +549,18 @@ public partial class ReportService : Service, IReportService
         const decimal otherCategoryThreshold = 10m;
         var categoryTotals = transactions
             .Where(includeTransaction)
-            .GroupBy(transaction => (transaction.UserId, transaction.CategoryId))
-            .Select(group => new MonthlyReportCategory(
-                group.First().Category,
-                Math.Abs(group.Sum(transaction => transaction.Amount))))
-            .OrderByDescending(category => category.Amount)
-            .ThenBy(category => category.Name, StringComparer.InvariantCulture)
+            .GroupBy(transaction => (transaction.UserId, transaction.CategoryId, transaction.IsInternalTransfer))
+            .Select(group => (
+                Category: new MonthlyReportCategory(group.First().Category, Math.Abs(group.Sum(transaction => transaction.Amount))),
+                group.Key.IsInternalTransfer))
             .ToList();
 
-        var individuallyVisibleCategories = categoryTotals
-            .Where(category => category.Amount >= otherCategoryThreshold)
-            .ToList();
         decimal otherTotal = categoryTotals
-            .Where(category => category.Amount < otherCategoryThreshold)
-            .Sum(category => category.Amount);
-        var summaries = individuallyVisibleCategories
+            .Where(item => item.Category.Amount < otherCategoryThreshold && !item.IsInternalTransfer)
+            .Sum(item => item.Category.Amount);
+        var summaries = categoryTotals
+            .Where(item => item.Category.Amount >= otherCategoryThreshold || item.IsInternalTransfer)
+            .Select(item => item.Category)
             .OrderByDescending(category => category.Amount)
             .ThenBy(category => category.Name, StringComparer.InvariantCulture)
             .ToList();
@@ -536,7 +576,7 @@ public partial class ReportService : Service, IReportService
     }
 
     private static bool IsInternalTransfer(CategoryResponse category) =>
-        string.Equals(category.SystemCode, "internal-transfer", StringComparison.Ordinal);
+        PersonalCashFlow.IsInternalTransfer(category.IsSystem, category.SystemCode);
 
     private static string BuildCategoryPath(
         CategoryResponse category,
@@ -614,7 +654,8 @@ public partial class ReportService : Service, IReportService
     private IExchangeRateService _exchangeRateService;
     private IClock _clock;
 
-    private record MonthlyReportTransaction(int Id, int UserId, int CategoryId, DateTime Date, string Category, string? Description, decimal Amount);
+    private record MonthlyReportTransaction(
+        int Id, int UserId, int CategoryId, DateTime Date, string Category, string? Description, decimal Amount, bool IsInternalTransfer);
 
     private sealed class StringTupleDateComparer : IEqualityComparer<(string, DateTime)>
     {

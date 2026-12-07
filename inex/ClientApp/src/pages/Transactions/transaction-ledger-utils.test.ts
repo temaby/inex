@@ -218,6 +218,32 @@ describe("transaction ledger helpers", () => {
     });
   });
 
+  it("converts server-classified amounts once and keeps two transfer directions at zero net", () => {
+    const result = getCashFlowConversionResult({
+      totalCount: 2,
+      cashFlowBuckets: [],
+      analyticalCashFlowBuckets: [
+        { date: "2026-06-05", currency: "PLN", income: 100, expense: -100, recordCount: 2 },
+      ],
+    }, "EUR", [{ currencyFrom: "EUR", currencyTo: "PLN", date: "2026-06-05", rate: 4 }]);
+
+    expect(result).toEqual({ income: 25, expense: -25, net: 0, isComplete: true, warnings: [] });
+  });
+
+  it("reproduces the source report's handling of missing dated rates", () => {
+    const scope = {
+      totalCount: 2,
+      cashFlowBuckets: [
+        { date: "2026-06-05", currency: "PLN", income: 120, expense: -80, recordCount: 2 },
+      ],
+    };
+
+    expect(getCashFlowConversionResult(scope, "EUR", [], "category"))
+      .toMatchObject({ income: 120, expense: -80, net: 40, isComplete: true });
+    expect(getCashFlowConversionResult(scope, "EUR", [], "history"))
+      .toMatchObject({ isComplete: false, warnings: [{ currency: "PLN", date: "2026-06-05" }] });
+  });
+
   it("does not require a rate for a zero bucket", () => {
     expect(getCashFlowConversionResult({
       totalCount: 0,

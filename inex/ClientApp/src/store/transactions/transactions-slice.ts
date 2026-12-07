@@ -1,6 +1,8 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
 export type TransactionFilterType = "all" | "income" | "expense" | "transfer" | "internalTransfer" | "correction";
+export type TransactionAnalyticalFlow = "income" | "expense" | "cashflow";
+export type TransactionReportRatePolicy = "category" | "history";
 
 export interface TransactionFilter {
     accountIds: number[];
@@ -10,6 +12,12 @@ export interface TransactionFilter {
     range: number[];
     type?: TransactionFilterType;
     search?: string;
+    analyticalFlow?: TransactionAnalyticalFlow;
+    activityMode?: "all";
+    reportCurrency?: string;
+    ratePolicy?: TransactionReportRatePolicy;
+    reportEndAtStartOfDay?: boolean;
+    reportOwnerId?: number;
 }
 
 export interface NormalizedTransactionFilter extends TransactionFilter {
@@ -47,6 +55,9 @@ export const normalizeTransactionFilter = (filter: Partial<TransactionFilter>): 
     const range = filter.range?.length === 2 && filter.range[0] > 0 && filter.range[1] >= filter.range[0]
         ? [filter.range[0], filter.range[1]]
         : [];
+    const reportCurrency = filter.reportCurrency?.trim().toUpperCase();
+    const analyticFlow = filter.analyticalFlow;
+    const reportOwnerId = filter.reportOwnerId;
 
     return {
         accountIds: normalizedIds(filter.accountIds),
@@ -56,6 +67,12 @@ export const normalizeTransactionFilter = (filter: Partial<TransactionFilter>): 
         range,
         type,
         search: filter.search?.trim() ?? "",
+        ...(analyticFlow === "income" || analyticFlow === "expense" || analyticFlow === "cashflow" ? { analyticalFlow: analyticFlow } : {}),
+        ...(filter.activityMode === "all" ? { activityMode: filter.activityMode } : {}),
+        ...(reportCurrency && /^[A-Z]{3}$/.test(reportCurrency) ? { reportCurrency } : {}),
+        ...(filter.ratePolicy === "category" || filter.ratePolicy === "history" ? { ratePolicy: filter.ratePolicy } : {}),
+        ...(range.length === 2 && filter.reportEndAtStartOfDay === true ? { reportEndAtStartOfDay: true } : {}),
+        ...(reportOwnerId && Number.isSafeInteger(reportOwnerId) && reportOwnerId > 0 ? { reportOwnerId } : {}),
     };
 };
 

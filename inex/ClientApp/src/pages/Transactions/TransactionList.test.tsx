@@ -7,6 +7,7 @@ import TransactionList from "./TransactionList";
 const apiState = vi.hoisted(() => ({
     transactions: [] as any[],
     totalItems: undefined as number | undefined,
+    error: undefined as { status: number } | undefined,
     language: "en",
     refetch: vi.fn(),
     initiate: vi.fn(),
@@ -72,7 +73,8 @@ vi.mock("../../store/transactions/transactions-api", () => ({
             data: apiState.transactions,
             metadata: { totalItems: apiState.totalItems ?? apiState.transactions.length },
         },
-        isError: false,
+        error: apiState.error,
+        isError: apiState.error !== undefined,
         isFetching: false,
         isLoading: false,
         refetch: apiState.refetch,
@@ -89,7 +91,7 @@ vi.mock("./TransactionEditForm", () => ({
 }));
 
 describe("TransactionList", () => {
-    const renderList = () => render(
+    const renderList = (linkedUserId?: number) => render(
         <>
             <h2 id="transactions-ledger-heading" tabIndex={-1}>Ledger</h2>
             <TransactionList
@@ -98,6 +100,7 @@ describe("TransactionList", () => {
                 categories={[{ id: 1, key: "groceries", name: "Groceries", description: null, isEnabled: true, isSystem: false, systemCode: null }]}
                 cachedExchangeRates={[{ currencyFrom: "USD", currencyTo: "PLN", date: "2026-06-05", rate: 4 }]}
                 dataOwnerId={1}
+                linkedUserId={linkedUserId}
                 filter={{ accountIds: [], categoryIds: [], range: [], refs: [], search: "", tags: [], type: "all" }}
                 onAddTransaction={vi.fn()}
                 onClearFilters={vi.fn()}
@@ -112,6 +115,7 @@ describe("TransactionList", () => {
     beforeEach(() => {
         apiState.transactions = [transaction];
         apiState.totalItems = undefined;
+        apiState.error = undefined;
         apiState.language = "en";
         apiState.refetch.mockReset();
         apiState.initiate.mockReset();
@@ -119,6 +123,14 @@ describe("TransactionList", () => {
         apiState.dispatch.mockImplementation((action) => action);
         apiState.refetch.mockReturnValue({ unwrap: () => Promise.resolve({ data: apiState.transactions, metadata: { totalItems: apiState.transactions.length } }) });
         apiState.initiate.mockReturnValue({ unwrap: () => Promise.resolve({ data: apiState.transactions, metadata: { totalItems: apiState.transactions.length } }) });
+    });
+
+    it("hides retained transaction rows when the linked journal is unavailable", () => {
+        apiState.error = { status: 404 };
+        renderList(2);
+        expect(screen.getByText("transactions.error.loadFailure")).toBeVisible();
+        expect(screen.queryByText("Long grocery trip")).not.toBeInTheDocument();
+        expect(screen.queryByText("Daily cash")).not.toBeInTheDocument();
     });
 
     it("groups dates above compact rows, preserves metadata, and distinguishes the visible and total counts", () => {

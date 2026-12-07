@@ -145,6 +145,12 @@
       "savedLanguage": "Current language",
       "savedCurrency": "Current currency"
     },
+    "transferAccounting": {
+      "label": "Internal transfer accounting",
+      "description": "Choose how transfers between linked users appear in personal statistics. Incoming transfers can count as income and outgoing transfers as expenses. Family statistics use their existing rules.",
+      "separate": "Track separately",
+      "incomeAndExpense": "Include in income and expenses"
+    },
     "security": {
       "eyebrow": "Password",
       "title": "Password update",
@@ -318,6 +324,9 @@
     "add": "Add",
     "addTransaction": "Add transaction",
     "filter": "Filter",
+    "analyticalIncome": "Analytical income",
+    "analyticalExpense": "Analytical expenses",
+    "analyticalCashFlow": "Analytical cash flow",
     "filters": "Filters",
     "accountBalances": "Favorite accounts",
     "accountBalancesSubtitle": "Current balances. Select accounts to filter transactions.",
@@ -1028,6 +1037,9 @@
     "expense": "Expense",
     "internalTransfers": "Internal transfers",
     "internalTransfersReceived": "Received",
+    "internalTransfersIncluded": "Internal transfers are already included in income and expenses.",
+    "internalTransfersIncomingBreakdown": "Incoming internal transfers",
+    "internalTransfersOutgoingBreakdown": "Outgoing internal transfers",
     "internalTransfersSent": "Sent",
     "internalTransfersNetChange": "Net change",
     "internalTransfersCount": "Transactions",
@@ -1129,6 +1141,7 @@
     "new_password.min_length": "New password must be at least 8 characters",
     "invite_token.required": "Invite token is required",
     "language_code.invalid": "Invalid language code",
+    "internal_transfer_accounting_mode.invalid": "Select a supported internal transfer accounting option.",
     "internal-transfer-pending": "Cancel the pending transfer request before changing or deleting this operation or its account.",
     "internal-transfer-concurrent-change": "The request changed concurrently. Refresh and retry.",
     "internal-transfer-already-decided": "This request already has another decision. Refresh to see its status.",

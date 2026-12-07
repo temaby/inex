@@ -316,6 +316,7 @@ public class AuthControllerTests : IClassFixture<InExWebApplicationFactory>
         Assert.Equal(email, body.GetProperty("email").GetString());
         Assert.True(body.GetProperty("id").GetInt32() > 0);
         Assert.Equal(1, body.GetProperty("currencyId").GetInt32());
+        Assert.Equal(0, body.GetProperty("internalTransferAccountingMode").GetInt32());
     }
 
     [Fact]
@@ -385,6 +386,41 @@ public class AuthControllerTests : IClassFixture<InExWebApplicationFactory>
     }
 
     // ── UpdateProfile ─────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task UpdateProfile_PreservesAnOmittedModeAndValidatesExplicitValues()
+    {
+        var client = await _factory.CreateAuthenticatedClientAsync($"{Guid.NewGuid():N}@example.com", "transfer-settings");
+
+        async Task<int> ReadModeAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/auth/me"))
+            .GetProperty("internalTransferAccountingMode").GetInt32();
+
+        Assert.Equal(0, await ReadModeAsync());
+        var enable = await client.PutAsJsonAsync("/api/auth/me", new
+        {
+            username = "transfer-settings", currencyId = 1, internalTransferAccountingMode = 1
+        });
+        enable.EnsureSuccessStatusCode();
+        Assert.Equal(1, await ReadModeAsync());
+
+        var legacyUpdate = await client.PutAsJsonAsync("/api/auth/me", new { username = "updated-settings", currencyId = 1 });
+        legacyUpdate.EnsureSuccessStatusCode();
+        Assert.Equal(1, await ReadModeAsync());
+
+        var invalid = await client.PutAsJsonAsync("/api/auth/me", new
+        {
+            username = "updated-settings", currencyId = 1, internalTransferAccountingMode = 91
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+        Assert.Equal(1, await ReadModeAsync());
+
+        var reset = await client.PutAsJsonAsync("/api/auth/me", new
+        {
+            username = "updated-settings", currencyId = 1, internalTransferAccountingMode = 0
+        });
+        reset.EnsureSuccessStatusCode();
+        Assert.Equal(0, await ReadModeAsync());
+    }
 
     [Fact]
     public async Task UpdateProfile_WithValidToken_Returns200WithNewToken()

@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { createApiFixtureHandler, jsonResponse, loadFixture, problemResponse, resolveVisualQaPaths } from "./harness.mjs";
+import { categoryCashFlowBuckets } from "./cash-flow-fixture.mjs";
 
 export const { clientRoot, repoRoot } = resolveVisualQaPaths(import.meta.url);
 const fixturePath = path.join(clientRoot, "src/test/fixtures/dashboardVisualFixture.ts");
@@ -56,6 +57,9 @@ export function createDashboardFixtureApiHandler(fixture, requestLog, unhandledA
         });
       }
       if (url.pathname === "/api/categories" && method === "GET") {
+        if (scenario === "category-error") {
+          return problemResponse("Category fixture failure", "Controlled category read failure.", 500);
+        }
         return jsonResponse({ data: scenario === "empty" ? [] : fixture.dashboardVisualFixtureCategories });
       }
       if (url.pathname === "/api/transactions/summary" && method === "GET") {
@@ -63,27 +67,27 @@ export function createDashboardFixtureApiHandler(fixture, requestLog, unhandledA
           return problemResponse("Transaction summary fixture failure", "Controlled summary failure.", 500);
         }
         if (scenario === "empty" || scenario === "no-activity") {
-          return jsonResponse(fixture.dashboardVisualFixtureEmptyTransactionSummary);
+          const summary = fixture.dashboardVisualFixtureEmptyTransactionSummary;
+          return jsonResponse({ ...summary, currentScope: { ...summary.currentScope, categoryCashFlowBuckets: [] } });
         }
-        if (scenario === "income-only") {
+        const ordinary = fixture.dashboardVisualFixtureTransactions.filter((transaction) =>
+          !fixture.dashboardVisualFixtureCategories.find((category) => category.id === transaction.categoryId)?.isSystem);
+        const withCategories = (cashFlowBuckets, transactions) => {
+          const summary = fixture.dashboardVisualFixtureTransactionSummary;
           return jsonResponse({
-            ...fixture.dashboardVisualFixtureTransactionSummary,
-            currentScope: {
-              ...fixture.dashboardVisualFixtureTransactionSummary.currentScope,
-              cashFlowBuckets: [{ date: "2026-04-03", currency: "USD", income: 4300, expense: 0, recordCount: 1 }],
-            },
+            ...summary,
+            currentScope: { ...summary.currentScope, cashFlowBuckets, categoryCashFlowBuckets: categoryCashFlowBuckets(transactions) },
           });
+        };
+        if (scenario === "income-only") {
+          return withCategories([{ date: "2026-04-03", currency: "USD", income: 4300, expense: 0, recordCount: 1 }],
+            ordinary.filter((transaction) => transaction.amount >= 0));
         }
         if (scenario === "expense-only") {
-          return jsonResponse({
-            ...fixture.dashboardVisualFixtureTransactionSummary,
-            currentScope: {
-              ...fixture.dashboardVisualFixtureTransactionSummary.currentScope,
-              cashFlowBuckets: [{ date: "2026-04-03", currency: "USD", income: 0, expense: -1450, recordCount: 1 }],
-            },
-          });
+          return withCategories([{ date: "2026-04-03", currency: "USD", income: 0, expense: -1450, recordCount: 1 }],
+            ordinary.filter((transaction) => transaction.amount < 0));
         }
-        return jsonResponse(fixture.dashboardVisualFixtureTransactionSummary);
+        return withCategories(fixture.dashboardVisualFixtureTransactionSummary.currentScope.cashFlowBuckets, ordinary);
       }
       if (url.pathname === "/api/transactions" && method === "GET") {
         if (scenario === "category-error") {

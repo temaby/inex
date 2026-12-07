@@ -1,5 +1,6 @@
 using inex.Data;
 using inex.Data.Models;
+using inex.Services.Helpers;
 using inex.Services.Models.Records.Transaction;
 using inex.Services.Services;
 using Microsoft.EntityFrameworkCore;
@@ -78,6 +79,25 @@ public class TransactionInternalTransferSummaryTests(ITestOutputHelper output)
         Assert.Contains("COUNT(", sql);
         Assert.Contains("`user_fk`", sql);
         Assert.Contains("`account_fk`", sql);
+        Assert.Contains("internal-transfer", sql);
+        output.WriteLine(sql);
+    }
+
+    [Fact]
+    public void AnalyticalCategoriesUseServerSideGroupingAndTheSamePostingPredicate()
+    {
+        using var db = new InExDbContext(new DbContextOptionsBuilder<InExDbContext>()
+            .UseMySql("Server=localhost;Database=translation_only;User=test;Password=test;",
+                new MySqlServerVersion(new Version(8, 0, 0))).Options);
+        var owned = db.Transactions.AsNoTracking().Where(item => item.UserId == 0);
+        string sql = TransactionService.QueryCategoryCashFlowBuckets(
+            owned.Where(PersonalCashFlow.Predicate(InternalTransferAccountingMode.IncomeAndExpense))).ToQueryString();
+
+        Assert.Contains("GROUP BY", sql);
+        Assert.Contains("CONVERT(", sql);
+        Assert.Contains("SUM(", sql);
+        Assert.Contains("`user_fk`", sql);
+        Assert.Contains("`category_fk`", sql);
         Assert.Contains("internal-transfer", sql);
         output.WriteLine(sql);
     }

@@ -3,6 +3,7 @@ using inex.Data.Models;
 using inex.Data.Repositories;
 using inex.Services.Exceptions;
 using inex.Services.Infrastructure.Time;
+using inex.Services.Models.Enums;
 using inex.Services.Models.Records.Transaction;
 using inex.Services.Services;
 using Microsoft.EntityFrameworkCore;
@@ -74,6 +75,26 @@ public class InternalTransferRequestMySqlTests
         Assert.Equal(created.Id, (await Service(db).CreateAsync(terms, master.Id, default)).Id);
         Assert.Equal(1, await db.Transactions.CountAsync(x => x.UserId == master.Id));
         Assert.Equal(0, await db.Transactions.CountAsync(x => x.UserId == linked.Id));
+
+        var transactionService = new TransactionService(new InExUnitOfWork(db), new Clock());
+        var breakdown = new TransactionFilterQuery { AccountIds = [from.Id], IncludeCategories = true };
+        var separate = transactionService.GetSummary(master.Id, ActivityMode.ACTIVE, breakdown);
+        Assert.Equal(InternalTransferAccountingMode.Separate, separate.InternalTransferAccountingMode);
+        Assert.Empty(separate.CurrentScope.CategoryCashFlowBuckets!);
+
+        var storedMaster = await db.Users.SingleAsync(user => user.Id == master.Id);
+        storedMaster.InternalTransferAccountingMode = InternalTransferAccountingMode.IncomeAndExpense;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var included = transactionService.GetSummary(master.Id, ActivityMode.ACTIVE, breakdown);
+        Assert.Equal(InternalTransferAccountingMode.IncomeAndExpense, included.InternalTransferAccountingMode);
+        Assert.Equal(-20m, Assert.Single(included.CurrentScope.CategoryCashFlowBuckets!).Expense);
+        Assert.Equal(-20m, Assert.Single(included.CurrentScope.AnalyticalCashFlowBuckets!).Expense);
+        Assert.Equal(20m, Assert.Single(included.CurrentScope.InternalTransferBuckets).AmountSent);
+        var expenses = transactionService.Get(master.Id, ActivityMode.ACTIVE, 20, 1, breakdown with { AnalyticalFlow = "expense" });
+        Assert.Equal(-20m, Assert.Single(expenses.Data).Amount);
+        Assert.Empty(transactionService.Get(master.Id, ActivityMode.ACTIVE, 20, 1, breakdown with { Type = "expense" }).Data);
 
         // A direct duplicate insert must fail at MySQL's unique constraint, not merely in service validation.
         var duplicate = await db.InternalTransferRequests.AsNoTracking().SingleAsync(x => x.Id == created.Id);

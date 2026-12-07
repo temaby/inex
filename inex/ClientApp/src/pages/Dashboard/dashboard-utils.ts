@@ -6,6 +6,7 @@ export interface DashboardCategorySource {
   name?: string;
   parentId?: number | null;
   isSystem?: boolean;
+  systemCode?: string | null;
   value?: number;
 }
 
@@ -19,6 +20,10 @@ export interface DashboardCategorySlice {
   parentId: number | null;
   members?: DashboardCategorySlice[];
 }
+
+export const hasDashboardCategoryChildren = (categories: DashboardCategorySource[], id: number | null): boolean =>
+  id !== null && !categories.some((category) => category.id === id && category.isSystem)
+  && categories.some((category) => category.parentId === id && !category.isSystem);
 
 const includesFlow = (value: number, flow: DashboardFlow) => (
   flow === "income" ? value > 0 : value < 0
@@ -39,22 +44,6 @@ const findRoot = (
   }
 
   return current;
-};
-
-export const hasSystemAncestor = (
-  category: DashboardCategorySource,
-  categoriesById: Map<number, DashboardCategorySource>,
-) => {
-  let current: DashboardCategorySource | undefined = category;
-  const visited = new Set<number>();
-
-  while (current && !visited.has(current.id)) {
-    if (current.isSystem) return true;
-    visited.add(current.id);
-    current = current.parentId == null ? undefined : categoriesById.get(current.parentId);
-  }
-
-  return false;
 };
 
 const findBranchBelowParent = (
@@ -127,6 +116,7 @@ export const buildDashboardCategorySlices = ({
   mode,
   selectedParentId,
   otherLabel,
+  internalTransferLabel,
 }: {
   categories: DashboardCategorySource[];
   reportData: DashboardCategorySource[];
@@ -134,11 +124,17 @@ export const buildDashboardCategorySlices = ({
   mode: DashboardCategoryMode;
   selectedParentId?: number | null;
   otherLabel: string;
+  internalTransferLabel?: string;
 }): DashboardCategorySlice[] => {
-  const categoriesById = new Map(categories.map((category) => [category.id, category]));
+  const categoriesById = new Map(categories.map((category) => [
+    category.id,
+    internalTransferLabel && category.systemCode === "internal-transfer"
+      ? { ...category, name: internalTransferLabel }
+      : category,
+  ]));
   const sourceRows = reportData
     .map((row) => ({ ...categoriesById.get(row.id), ...row }))
-    .filter((row) => !hasSystemAncestor(row, categoriesById) && includesFlow(row.value ?? 0, flow));
+    .filter((row) => includesFlow(row.value ?? 0, flow));
 
   if (selectedParentId != null) {
     const parent = categoriesById.get(selectedParentId);
@@ -199,17 +195,3 @@ export const buildDashboardCategorySlices = ({
 
   return rankDashboardCategorySlices([...parentSlices.values()], otherLabel);
 };
-
-export const buildDashboardTransactionFilter = ({
-  accountIds,
-  categoryIds,
-  flow,
-  startDate,
-  endDate,
-}: {
-  accountIds: number[];
-  categoryIds: number[];
-  flow: DashboardFlow;
-  startDate: string;
-  endDate: string;
-}) => `accountIds:${accountIds.join(",")};categoryIds:${categoryIds.join(",")};start:${startDate};end:${endDate};type:${flow};`;

@@ -1,4 +1,5 @@
 import { createApi } from "@reduxjs/toolkit/query/react";
+import type { AnyAction, ThunkDispatch } from "@reduxjs/toolkit";
 
 import { ReportCategoryDetails } from "../../model/Report/ReportCategoryDetails";
 import axiosBaseQuery from "../axiosBaseQuery";
@@ -16,6 +17,7 @@ export interface CategoryReportParams {
   endDate: string;
   currency: string;
   linkedUserId?: number | null;
+  sessionUserId?: number;
 }
 
 export interface InternalTransferSummary {
@@ -31,6 +33,10 @@ export interface CategoryReportResponse {
     name: string;
     currency: string;
     internalTransfers: InternalTransferSummary;
+    internalTransferAccountingMode?: 0 | 1;
+    internalTransferCategoryId?: number | null;
+    start?: string;
+    end?: string;
   };
 }
 
@@ -38,6 +44,7 @@ export interface HistoryReportParams {
   year: number;
   currency: string;
   linkedUserId?: number | null;
+  sessionUserId?: number;
 }
 
 export interface HistoryReportItem {
@@ -46,11 +53,15 @@ export interface HistoryReportItem {
   income: number;
   expense: number;
   savings: number;
+  internalTransferAccountingMode?: 0 | 1;
+  periodEnd?: string | null;
 }
 
 export interface HistoryReportResponse {
   data: HistoryReportItem[];
 }
+
+export const personalReportOwnerTagId = (ownerId: number) => `owner:${ownerId}`;
 
 export const reportApi = createApi({
   reducerPath: "reportApi",
@@ -69,21 +80,34 @@ export const reportApi = createApi({
         url: `/reports/category?filter=Start:${startDate};End:${endDate};`,
         params: { currency, linkedUserId: linkedUserId ?? undefined },
       }),
-      providesTags: (result, error, { startDate, endDate, currency, linkedUserId }) => [
-        { type: "CategoryReport", id: `${linkedUserId ?? "self"}:${startDate}_${endDate}-${currency}` },
-      ],
+      providesTags: (result, error, { startDate, endDate, currency, linkedUserId, sessionUserId }) => {
+        const ownerId = linkedUserId ?? sessionUserId;
+        return [
+          { type: "CategoryReport", id: `${linkedUserId ?? "self"}:${startDate}_${endDate}-${currency}` },
+          ...(ownerId === undefined ? [] : [{ type: "CategoryReport" as const, id: personalReportOwnerTagId(ownerId) }]),
+        ];
+      },
     }),
     getHistoryReport: builder.query<HistoryReportResponse, HistoryReportParams>({
       query: ({ year, currency, linkedUserId }) => ({
         url: `/reports/history/${year}`,
         params: { currency, linkedUserId: linkedUserId ?? undefined },
       }),
-      providesTags: (result, error, { year, currency, linkedUserId }) => [
-        { type: "HistoryReport", id: `${linkedUserId ?? "self"}:${year}-${currency}` },
-      ],
+      providesTags: (result, error, { year, currency, linkedUserId, sessionUserId }) => {
+        const ownerId = linkedUserId ?? sessionUserId;
+        return [
+          { type: "HistoryReport", id: `${linkedUserId ?? "self"}:${year}-${currency}` },
+          ...(ownerId === undefined ? [] : [{ type: "HistoryReport" as const, id: personalReportOwnerTagId(ownerId) }]),
+        ];
+      },
     }),
   }),
 });
+
+export function invalidatePersonalReportAnalytics(dispatch: ThunkDispatch<unknown, unknown, AnyAction>, ownerId: number) {
+  const id = personalReportOwnerTagId(ownerId);
+  dispatch(reportApi.util.invalidateTags([{ type: "CategoryReport", id }, { type: "HistoryReport", id }]));
+}
 
 export const {
   useGetCategoryReportQuery, useGetHistoryReportQuery, useGetFamilyStatisticsQuery, useGetReportingCurrenciesQuery,

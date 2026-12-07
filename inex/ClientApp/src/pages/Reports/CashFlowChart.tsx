@@ -100,7 +100,7 @@ interface CashFlowChartProps {
   isLoading: boolean;
   currency: string;
   formatMetric: (value: number, key: CashFlowSeries) => { amount: string; tone: string };
-  getMonthPath: (month: number) => string;
+  getMonthPath: (month: number) => string | undefined;
   onOpenMonth: (month: number) => void;
 }
 
@@ -113,6 +113,7 @@ export default function CashFlowChart({ history, lastChartMonth, locale, isLoadi
   const detailPanel = useRef<HTMLDivElement>(null);
   const detailLink = useRef<HTMLAnchorElement>(null);
   const selectedMonth = history[selectedIndex ?? -1];
+  const selectedMonthPath = selectedMonth && getMonthPath(selectedMonth.month);
   const inspectedMonth = detailFocused ? selectedMonth : history[hoveredIndex ?? selectedIndex ?? -1];
   const highlightedMonth = (selectedMonth ?? inspectedMonth)?.month;
   const whole = useMemo(() => createFixedAmountFormatter(locale, 0), [locale]);
@@ -264,14 +265,14 @@ export default function CashFlowChart({ history, lastChartMonth, locale, isLoadi
                   })}
                 </dl>
               )}
-              {selectedMonth?.month === inspectedMonth.month && (
+              {selectedMonth?.month === inspectedMonth.month && selectedMonthPath && (
                 <Link
                   ref={detailLink}
-                  to={getMonthPath(selectedMonth.month)}
+                  to={selectedMonthPath}
                   onFocus={() => setDetailFocused(true)}
                   onBlur={() => setDetailFocused(false)}
                 >
-                  {t("reports.categoryReport")}
+                  {t("nav.transactions")}
                 </Link>
               )}
             </div>

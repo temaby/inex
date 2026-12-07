@@ -1,4 +1,5 @@
 import path from "node:path";
+import { categoryCashFlowBuckets } from "./cash-flow-fixture.mjs";
 
 import {
   buildCommonChecks,
@@ -34,6 +35,7 @@ const timezoneId = "Europe/Warsaw";
 const chartMonthCount = (state) => state.chartMonths ?? 4;
 const overviewRoute = "/reports/overview";
 const isOverview = (state) => state.name.startsWith("overview-");
+const includesTransfers = (scenario) => scenario.startsWith("transfer-accounting");
 
 const states = [
   ...[1920, 1440, 1280, 1024, 768, 390, 360].map((width) => ({
@@ -293,6 +295,14 @@ const states = [
     scenario: "populated",
     routePath: "/reports/history?year=2026",
   },
+  ...[1440, 360].flatMap((width) => [
+    { name: `overview-transfer-accounting-${width}`, screenshot: `overview-transfer-accounting-${width}.png`,
+      scenario: width === 360 ? "transfer-accounting-russian" : "transfer-accounting",
+      language: width === 360 ? "ru" : "en", viewport: { width, height: 1000 }, routePath: overviewRoute, interaction: "compare-overview-periods" },
+    { name: `category-transfer-accounting-${width}`, screenshot: `category-transfer-accounting-${width}.png`,
+      scenario: width === 360 ? "transfer-accounting-russian" : "transfer-accounting",
+      language: width === 360 ? "ru" : "en", viewport: { width, height: 1000 }, routePath: "/reports/category?interval=2026-04" },
+  ]),
 ];
 
 function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef) {
@@ -305,7 +315,8 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
         return jsonResponse({ accessToken: "visual-qa-token", expiresIn: 3600 });
       }
       if (url.pathname === "/api/auth/me" && method === "GET") {
-        return jsonResponse({ ...authUser, languageCode: scenario === "russian" ? "ru" : "en" });
+        return jsonResponse({ ...authUser, languageCode: ["russian", "transfer-accounting-russian"].includes(scenario) ? "ru" : "en",
+          internalTransferAccountingMode: includesTransfers(scenario) ? 1 : 0 });
       }
       if (url.pathname === "/api/auth/link-state" && method === "GET") {
         return jsonResponse(scenario === "linked" ? {
@@ -342,17 +353,45 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
           }))
           : categories });
       }
-      if (url.pathname === "/api/transactions" && method === "GET") {
+      if (url.pathname === "/api/transactions/summary" && method === "GET" && scenarioRef.overview) {
         const startDate = url.searchParams.get("startDate");
         const endDate = url.searchParams.get("endDate");
-        if (scenario === "overview-elapsed" && endDate === "2026-04-20T23:59:59") await wait(400);
-        const transactions = scenario === "overview-dense" ? fixture.reportsVisualFixtureDenseOverviewTransactions
+        const referenceStart = url.searchParams.get("referenceStartDate");
+        const referenceEnd = url.searchParams.get("referenceEndDate");
+        if (scenario === "overview-elapsed" && referenceEnd === "2026-03-20T23:59:59") await wait(400);
+        const linked = url.searchParams.get("linkedUserId") === "2";
+        const included = includesTransfers(scenario);
+        const ordinary = scenario === "overview-dense" ? fixture.reportsVisualFixtureDenseOverviewTransactions
           : scenario === "overview-reference-only" ? fixture.reportsVisualFixtureReferenceOnlyTransactions
-          : url.searchParams.get("linkedUserId") === "2"
+          : linked
           ? fixture.reportsVisualFixtureLinkedOverviewTransactions : fixture.reportsVisualFixtureOverviewTransactions;
+        const transfer = { categoryId: 409, accountCurrency: "USD" };
+        const transactions = included ? [...ordinary,
+          { ...transfer, created: "2026-04-22T12:00:00", amount: -1500 },
+          { ...transfer, created: "2026-03-20T12:00:00", amount: 250 },
+          { ...transfer, created: "2026-03-21T12:00:00", amount: -250 },
+        ] : ordinary.filter((row) => row.categoryId !== 409);
         if (startDate === "2026-04-15T00:00:00") await wait(500);
-        const data = transactions.filter(({ created }) => created >= startDate && created <= endDate);
-        return jsonResponse({ data, metadata: { totalItems: data.length } });
+        const scope = (start, end) => ({
+          categoryCashFlowBuckets: categoryCashFlowBuckets(transactions.filter(({ created }) => created >= start && created <= end)),
+        });
+        return jsonResponse({
+          baseCurrency: linked ? "PLN" : "USD",
+          internalTransferAccountingMode: included ? 1 : 0,
+          currentScope: scope(startDate, endDate),
+          previousScope: referenceStart && referenceEnd ? scope(referenceStart, referenceEnd) : null,
+        });
+      }
+      if (url.pathname === "/api/transactions" && method === "GET") {
+        return jsonResponse({ data: [], metadata: { totalItems: 0 } });
+      }
+      if (url.pathname === "/api/transactions/summary" && method === "GET") {
+        const typeCounts = { all: 0, income: 0, expense: 0, transfer: 0, internalTransfer: 0, correction: 0 };
+        return jsonResponse({
+          totalCount: 0, typeCounts, viewTypeCounts: typeCounts, currencySummaries: [], baseCurrency: "USD",
+          currentScope: { totalCount: 0, typeCounts, cashFlowBuckets: [], internalTransferBuckets: [] },
+          previousScope: null,
+        });
       }
       if (url.pathname === "/api/reports/category" && method === "GET") {
         const report = fixture.reportsVisualFixtureCategoryReport;
@@ -367,6 +406,10 @@ function createApiHandler(fixture, requestLog, unhandledApiRequests, scenarioRef
           metadata: {
             ...report.metadata,
             currency: scenario === "linked" ? "PLN" : stretch ? "KWD" : report.metadata.currency,
+            ...(includesTransfers(scenario) ? {
+              internalTransferAccountingMode: 1, internalTransferCategoryId: 409,
+              internalTransfers: { amountReceived: 1000, amountSent: 1500, netChange: -500, transactionCount: 2 },
+            } : {}),
             ...(scenario === "empty" ? {
               internalTransfers: { amountReceived: 0, amountSent: 0, netChange: 0, transactionCount: 0 },
             } : {}),
@@ -480,7 +523,7 @@ async function applyInteraction(client, state) {
         }
       }
     };
-    const comparisonReady = state.name === "overview-comparison-long-russian-360"
+    const comparisonReady = state.name === "overview-comparison-long-russian-360" || state.scenario === "transfer-accounting-russian"
       ? "document.querySelector('.overview-comparison-status').textContent === 'Сравнение периодов обновлено'"
       : "document.querySelectorAll('.financial-overview .report-summary__detail [data-tone]').length === 3";
     const toggle = async (enabled) => {
@@ -592,7 +635,7 @@ async function applyInteraction(client, state) {
     await waitFor(client, "document.querySelector('.cash-flow-chart__detail')?.textContent.includes('1,094.75')");
     await client.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
     await client.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
-    await waitFor(client, "location.pathname.endsWith('/reports/category') && location.search === '?interval=2026-04'");
+    await waitFor(client, "location.pathname.endsWith('/transactions') && decodeURIComponent(location.search).includes('analyticalFlow:cashflow')");
     await evaluate(client, "history.back()");
     await waitFor(client, `document.querySelectorAll('.cash-flow-chart__values text').length === ${3 * chartMonthCount(state)}`);
     return;
@@ -618,7 +661,7 @@ async function applyInteraction(client, state) {
 
     await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
     await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await waitFor(client, "Boolean(document.querySelector('.cash-flow-chart__detail a[href*=\"/reports/category?interval=2026-\"]'))");
+    await waitFor(client, "Boolean(document.querySelector('.cash-flow-chart__detail a[href*=\"/transactions?\"]'))");
     await waitFor(client, cashFlowDetailClearsBottomNav);
 
     await evaluate(client, "document.querySelectorAll('.cash-flow-chart__legend button')[1].click()");
@@ -1002,6 +1045,7 @@ async function collectMetrics(client, state, apiRequestCount) {
       }).length,
       tableRowCount: tableRows.length,
       categoryDistribution,
+      transferNote: document.querySelector(".category-report__transfers-note")?.textContent,
       chartSurfaceCount: chartSurfaces.length,
       accessibleSummaryCount: accessibleSummaries.length,
       visibleBottomSummaryCount: accessibleSummaries.filter((summary) => summary.getBoundingClientRect().height > 1).length,
@@ -1064,6 +1108,16 @@ function collectOverviewFailures(state) {
   check(overview?.hasOverviewTitle && !overview.accountBalancesVisible, "missing title or the report displays present-day balances");
   check(overview?.controlsFit, "period controls do not fit the viewport");
   check(overview?.headerRowsFit, "title, navigation and period controls do not fit their expected rows");
+  if (includesTransfers(state.scenario)) {
+    const russian = state.scenario === "transfer-accounting-russian";
+    const totals = russian ? ["4 220,25 USD", "3 531,50 USD", "+688,75 USD"] : ["4,220.25 USD", "3,531.50 USD", "+688.75 USD"];
+    const deltas = russian ? ["↑3 669,00 USD", "↑3 281,50 USD", "↑387,50 USD"] : ["↑3,669.00 USD", "↑3,281.50 USD", "↑387.50 USD"];
+    check(overview?.summary.join() === totals.join(), "transfer-adjusted overview totals differ: " + overview?.summary.join());
+    check(overview?.comparisonDeltas.map(({ text }) => text).join() === deltas.join(),
+      "transfer-adjusted comparison differs: " + overview?.comparisonDeltas.map(({ text }) => text).join());
+    check(overview?.legendsFit && overview?.amountCount === overview?.shareCount, "directional chart legends do not fit or are missing");
+    return failures;
+  }
   if (state.name === "overview-comparison-long-russian-360") {
     check(overview?.comparisonDatesFit && overview.comparisonDates === "Сравнение: 15 декабря 2026 – 14 января 2027",
       "the localized cross-year label is incorrect or does not fit");
@@ -1114,9 +1168,9 @@ function collectOverviewFailures(state) {
   check(overview?.expenseEmpty === (isEmpty || isPrevious) && overview?.incomeEmpty === isEmpty, "incorrect empty state");
   if (isMissing) check(overview.rateWarning?.includes("PLN"), "missing exchange rate warning");
   check(!overview?.hasRedundantTotals, "redundant summary bars or repeated income total are visible");
-  const transactions = state.requestLog.filter((request) => request.startsWith("GET /transactions?"));
+  const transactions = state.requestLog.filter((request) => request.startsWith("GET /transactions/summary?"));
   const queryAt = (index) => new URL(transactions.at(index)?.replace("GET ", "") ?? "/", "https://fixture.test").searchParams;
-  const latest = queryAt(isComparison ? -2 : -1);
+  const latest = queryAt(-1);
   check(latest.get("mode") === "active" && latest.get("startDate") === start + "T00:00:00" && latest.get("endDate") === end + "T23:59:59",
     "the last activity request did not include both calendar-day boundaries");
   check(latest.get("linkedUserId") === (isLinked ? "2" : null), "activity request used the wrong workspace");
@@ -1124,8 +1178,8 @@ function collectOverviewFailures(state) {
     "unexpected repeat activity requests");
   if (isComparison) {
     const reference = queryAt(-1);
-    check(reference.get("startDate") === "2026-03-01T00:00:00"
-      && reference.get("endDate") === (isElapsed ? "2026-03-20T23:59:59" : "2026-03-31T23:59:59"),
+    check(reference.get("referenceStartDate") === "2026-03-01T00:00:00"
+      && reference.get("referenceEndDate") === (isElapsed ? "2026-03-20T23:59:59" : "2026-03-31T23:59:59"),
       "comparison request did not use the prior month");
     const expectedComparisonDates = isRussian ? "Сравнение: март 2026"
       : isElapsed ? /^Compared with March 1\s*–\s*20, 2026$/ : "Compared with March 2026";
@@ -1149,7 +1203,8 @@ function collectOverviewFailures(state) {
     check(!overview.comparisonDates && !overview.comparisonDeltas.length && !overview.categoryChangeCount && !overview.disclosures.length,
       "comparison is visible by default");
   }
-  check(!state.requestLog.some((request) => /GET \/(?:accounts\/details|transactions\/summary)/.test(request)), "requested current balances or a redundant summary");
+  check(!state.requestLog.some((request) => /GET \/(?:accounts\/details|transactions\?)/.test(request)),
+    "requested current balances or unpaged transactions");
   if (isLinked) check(state.readOnlyNoticeVisible && state.requestLog.includes("GET /categories?mode=ALL&linkedUserId=2"), "missing linked workspace authorization context");
   return failures;
 }
@@ -1189,6 +1244,15 @@ function collectAdditionalFailures(stateResults) {
       if (sections.map(({ tone }) => tone).join() !== "income,expense" || sections.some((section) => !section.expanded)) failures.push(`${state.name}: expected two expanded category sections`);
       if (rows.length && mobileRows !== (state.viewport.width <= 768)) failures.push(`${state.name}: incorrect responsive category layout`);
       if (rows.some((row) => row.amountAlignment !== "end")) failures.push(`${state.name}: category amounts are misaligned`);
+      if (includesTransfers(state.scenario)) {
+        const russian = state.scenario === "transfer-accounting-russian";
+        const labels = russian ? ["Входящие внутренние переводы", "Исходящие внутренние переводы"]
+          : ["Incoming internal transfers", "Outgoing internal transfers"];
+        if (!labels.every((label) => rows.some((row) => row.label === label))) failures.push(`${state.name}: directional category rows are missing`);
+        if (!state.transferNote?.includes(russian ? "уже включены" : "already included")) {
+          failures.push(`${state.name}: included transfer turnover explanation is missing`);
+        }
+      }
       if (state.interaction === "expand-category") {
         const [parent, child, tinyRow] = rows.slice(2);
         const [salary, freelance] = rows;

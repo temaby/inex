@@ -5,12 +5,13 @@ import { useNavigate } from "react-router-dom";
 import { fetchRatesForRange } from "../../store/rates/rates-action";
 import { useGetAccountsQuery, useGetAccountsSummaryQuery } from "../../store/accounts/accounts-api";
 import { useGetCategoriesQuery } from "../../store/categories/categories-api";
-import { useGetTransactionsQuery, useGetTransactionsSummaryQuery } from "../../store/transactions/transactions-api";
+import { useGetTransactionsSummaryQuery } from "../../store/transactions/transactions-api";
 import { transactionsDefaultFilter } from "../../store/transactions/transactions-slice";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import { getAccountBalanceConversionResult, getCashFlowConversionResult } from "../Transactions/transaction-ledger-utils";
-import { buildDashboardCategorySlices, buildDashboardTransactionFilter, type DashboardCategoryMode, type DashboardFlow, type DashboardCategorySlice } from "./dashboard-utils";
-import { convertCategoryActivity, getCategoryActivity } from "./dashboard-category-conversion";
+import { buildTransactionFilterSearch } from "../Transactions/transaction-filter-url";
+import { buildDashboardCategorySlices, hasDashboardCategoryChildren, type DashboardCategoryMode, type DashboardFlow, type DashboardCategorySlice } from "./dashboard-utils";
+import { categoryBucketNeedsRate, convertCategoryActivity, getChartCategoryBuckets } from "./dashboard-category-conversion";
 import { useDashboardMonth } from "./useDashboardMonth";
 import { useCurrentBalanceRates } from "./useCurrentBalanceRates";
 import { convertInternalTransferSummary } from "./internal-transfer-summary";
@@ -63,13 +64,9 @@ export const useDashboardData = () => {
     const summaryQuery = useGetTransactionsSummaryQuery({
         filter: summaryFilter,
         linkedUserId: selectedLinkedUserId,
-    }, { skip: !hasReportingAccounts });
-    const categoryTransactionsQuery = useGetTransactionsQuery({
-        pageSize: 0,
-        page: 0,
-        filter: summaryFilter,
-        linkedUserId: selectedLinkedUserId,
-    }, { skip: !hasReportingAccounts });
+        sessionUserId: userId,
+        includeCategories: true,
+    }, { skip: !hasReportingAccounts, refetchOnMountOrArgChange: Boolean(selectedLinkedUserId), refetchOnFocus: Boolean(selectedLinkedUserId) });
     const accountBalancesQuery = useGetAccountsSummaryQuery({
         ids: visibleAccountIds,
         linkedUserId: selectedLinkedUserId,
@@ -84,25 +81,20 @@ export const useDashboardData = () => {
         ?? dailyRates[0]?.currencyFrom
         ?? "";
     const categorySource = categoriesQuery.currentData ?? [];
-    // System activity belongs to balances/transfer summaries, including its FX requirements.
-    const categoryTransactions = useMemo(
-        () => hasReportingAccounts
-            ? getCategoryActivity(categoriesQuery.currentData ?? [], categoryTransactionsQuery.currentData?.data ?? [])
-            : [],
-        [categoriesQuery.currentData, categoryTransactionsQuery.currentData, hasReportingAccounts],
-    );
+    const currentScope = hasReportingAccounts ? summaryQuery.currentData?.currentScope : undefined;
+    const categoryBuckets = useMemo(() => getChartCategoryBuckets(currentScope?.categoryCashFlowBuckets, categoriesQuery.currentData),
+        [currentScope?.categoryCashFlowBuckets, categoriesQuery.currentData]);
+    const cashFlowBuckets = currentScope?.analyticalCashFlowBuckets ?? currentScope?.cashFlowBuckets;
+    const transfersIncluded = summaryQuery.currentData?.internalTransferAccountingMode === 1;
 
     const accountNeedsRate = accountBalances.some(
         (account) => account.value !== 0 && account.currency !== baseCurrency,
     );
-    const cashFlowNeedsRate = (summaryQuery.currentData?.currentScope.cashFlowBuckets ?? []).some(
+    const cashFlowNeedsRate = (cashFlowBuckets ?? []).some(
         (bucket) => (bucket.income !== 0 || bucket.expense !== 0) && bucket.currency !== baseCurrency,
     );
-    const categoryNeedsRate = categoryTransactions.some(
-        (transaction) => transaction.amount !== 0 && transaction.accountCurrency !== baseCurrency,
-    );
-    const transferBuckets = hasReportingAccounts
-        ? summaryQuery.currentData?.currentScope.internalTransferBuckets ?? [] : [];
+    const categoryNeedsRate = categoryBuckets?.some((bucket) => categoryBucketNeedsRate(bucket, baseCurrency));
+    const transferBuckets = currentScope?.internalTransferBuckets ?? [];
     const transfersNeedRate = transferBuckets.some(
         (bucket) => (bucket.amountReceived !== 0 || bucket.amountSent !== 0) && bucket.currency !== baseCurrency,
     );
@@ -124,7 +116,7 @@ export const useDashboardData = () => {
     useEffect(() => {
         setExpenseParentId(undefined);
         setIncomeParentId(undefined);
-    }, [categoryMode, selectedLinkedUserId, startDate]);
+    }, [categoryMode, selectedLinkedUserId, startDate, transfersIncluded]);
 
     const exchangeRates = cachedRates?.completedKey === cachedRateKey ? cachedRates.items : [];
     const currentBalanceRates = useCurrentBalanceRates(
@@ -154,17 +146,17 @@ export const useDashboardData = () => {
         [accountBalances, baseCurrency, balanceExchangeRates],
     );
     const cashFlowConversion = useMemo(
-        () => hasReportingAccounts && summaryQuery.currentData && baseCurrency
-            ? getCashFlowConversionResult(summaryQuery.currentData.currentScope, baseCurrency, exchangeRates)
+        () => currentScope && cashFlowBuckets && baseCurrency
+            ? getCashFlowConversionResult({ totalCount: currentScope.totalCount, cashFlowBuckets }, baseCurrency, exchangeRates)
             : null,
-        [baseCurrency, exchangeRates, hasReportingAccounts, summaryQuery.currentData],
+        [baseCurrency, cashFlowBuckets, currentScope, exchangeRates],
     );
     const internalTransfers = baseCurrency
         ? convertInternalTransferSummary(transferBuckets, baseCurrency, exchangeRates) : null;
 
     const categoryConversion = useMemo(
-        () => convertCategoryActivity(categoryTransactions, baseCurrency, exchangeRates),
-        [baseCurrency, categoryTransactions, exchangeRates],
+        () => convertCategoryActivity(categoryBuckets ?? [], baseCurrency, exchangeRates),
+        [baseCurrency, categoryBuckets, exchangeRates],
     );
     const defaultParentIds = useMemo(() => {
         const singleParent = (flow: DashboardFlow) => {
@@ -173,7 +165,7 @@ export const useDashboardData = () => {
                 flow, mode: "parent", otherLabel: t("dashboard.categories.other"),
             });
             const parentId = parents.length === 1 ? parents[0].id : null;
-            return parentId != null && categorySource.some((category) => !category.isSystem && category.parentId === parentId)
+            return parentId != null && hasDashboardCategoryChildren(categorySource, parentId)
                 ? parentId : null;
         };
         return { expense: singleParent("expense"), income: singleParent("income") };
@@ -191,6 +183,7 @@ export const useDashboardData = () => {
         mode: categoryMode,
         selectedParentId: categoryMode === "parent" ? expenseParentId : null,
         otherLabel: t("dashboard.categories.other"),
+        internalTransferLabel: t("reports.internalTransfersOutgoingBreakdown"),
     }), [categoryConversion.rows, categoryMode, categorySource, expenseParentId, t]);
     const incomeSlices = useMemo(() => buildDashboardCategorySlices({
         categories: categorySource,
@@ -199,6 +192,7 @@ export const useDashboardData = () => {
         mode: categoryMode,
         selectedParentId: categoryMode === "parent" ? incomeParentId : null,
         otherLabel: t("dashboard.categories.other"),
+        internalTransferLabel: t("reports.internalTransfersIncomingBreakdown"),
     }), [categoryConversion.rows, categoryMode, categorySource, incomeParentId, t]);
 
     const expenseParentName = categorySource.find((category) => category.id === expenseParentId)?.name;
@@ -224,16 +218,26 @@ export const useDashboardData = () => {
 
     const openFlow = (flow: DashboardFlow) => {
         if (!hasReportingAccounts) return;
-        navigate(`/transactions?filter=accountIds:${reportingAccountIds.join(",")};start:${startDate};end:${endDate};type:${flow};`);
+        navigate(`/transactions${buildTransactionFilterSearch({
+            ...summaryFilter,
+            analyticalFlow: flow,
+            reportOwnerId: selectedLinkedUserId ?? userId,
+            reportCurrency: baseCurrency,
+        })}`);
     };
     const openInternalTransfers = () => {
         if (!hasReportingAccounts) return;
-        navigate(`/transactions?filter=accountIds:${reportingAccountIds.join(",")};start:${startDate};end:${endDate};type:internalTransfer;`);
+        navigate(`/transactions${buildTransactionFilterSearch({
+            ...summaryFilter,
+            type: "internalTransfer",
+            reportOwnerId: selectedLinkedUserId ?? userId,
+            reportCurrency: baseCurrency,
+        })}`);
     };
 
     const selectCategory = (flow: DashboardFlow, slice: DashboardCategorySlice) => {
         if (slice.id == null || !hasReportingAccounts) return;
-        const hasChildren = categorySource.some((category) => category.parentId === slice.id);
+        const hasChildren = hasDashboardCategoryChildren(categorySource, slice.id);
         const selectedParentId = flow === "expense" ? expenseParentId : incomeParentId;
         if (categoryMode === "parent" && selectedParentId == null && hasChildren) {
             if (flow === "expense") setExpenseParentId(slice.id);
@@ -241,12 +245,12 @@ export const useDashboardData = () => {
             return;
         }
 
-        navigate(`/transactions?filter=${buildDashboardTransactionFilter({
-            accountIds: reportingAccountIds,
+        navigate(`/transactions${buildTransactionFilterSearch({
+            ...summaryFilter,
             categoryIds: slice.categoryIds.length > 0 ? slice.categoryIds : [slice.id],
-            flow,
-            startDate,
-            endDate,
+            analyticalFlow: flow,
+            reportOwnerId: selectedLinkedUserId ?? userId,
+            reportCurrency: baseCurrency,
         })}`);
     };
 
@@ -261,9 +265,8 @@ export const useDashboardData = () => {
         || (accountNeedsRate && balanceRatesLoading);
     const balancePanelError = accountDataError || (!baseCurrency && summaryQuery.isError);
     const categoryPanelLoading = categoriesQuery.isLoading
-        || categoryTransactionsQuery.isLoading
-        || (!baseCurrency && summaryQuery.isLoading)
-        || (categoryNeedsRate && ratesLoading);
+        || summaryQuery.isLoading
+        || Boolean(categoryNeedsRate && ratesLoading);
     const hasCashFlow = Boolean(cashFlowConversion?.isComplete
         && (cashFlowConversion.income !== 0 || cashFlowConversion.expense !== 0));
     const currentPeriodLabel = new Intl.DateTimeFormat(i18n.language, {
@@ -292,11 +295,11 @@ export const useDashboardData = () => {
         accountDataError,
         categoryPanelLoading,
         categoriesQuery,
-        categoryTransactionsQuery,
         summaryQuery,
         cashFlowRatesLoading,
         transferRatesLoading,
         internalTransfers,
+        transfersIncluded,
         openInternalTransfers,
         missingCashFlowRates,
         cashFlowConversion,

@@ -83,10 +83,15 @@ public class ExchangeRateController : ApiControllerBase
         [FromQuery] DateTime startDate,
         [FromQuery] DateTime endDate,
         int? linkedUserId,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? currency = null,
+        [System.ComponentModel.DataAnnotations.RegularExpression("category")] string? ratePolicy = null)
     {
         int readableUserId = _readScopeResolver.Resolve(CurrentUserId, linkedUserId);
-        ListResponse<ExchangeRateResponse> resultsDTO = await _exchangeService.GetCached(readableUserId, startDate, endDate, ct: ct);
+        var baseCurrency = currency ?? "";
+        ListResponse<ExchangeRateResponse> resultsDTO = ratePolicy == "category"
+            ? await _exchangeService.GetCachedForCategoryReport(readableUserId, startDate, endDate, baseCurrency, ct)
+            : await _exchangeService.GetCached(readableUserId, startDate, endDate, baseCurrency, ct);
         return Ok(resultsDTO);
     }
 

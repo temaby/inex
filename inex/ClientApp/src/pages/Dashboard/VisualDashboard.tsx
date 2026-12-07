@@ -14,6 +14,7 @@ import { VisualAccountDistribution } from "./VisualAccountDistribution";
 import { getVisualDashboardFlowTitleKey } from "./visual-dashboard-copy";
 import { isSupportedDashboardMonth } from "./useDashboardMonth";
 import { dashboardFractionDigits, displayedDashboardAmount, formatDashboardMoney } from "./dashboard-money";
+import { hasDashboardCategoryChildren } from "./dashboard-utils";
 import "./visual-dashboard.css";
 
 const VisualDashboard = ({ data }: { data: DashboardData }) => {
@@ -21,8 +22,8 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
         t, i18n, navigate, selectedLinkedUserId, selectedLinkedAccount, visibleAccounts, hasReportingAccounts,
         baseCurrency, accountConversion, balancePanelLoading, balancePanelError,
         categoryPanelLoading, categoriesQuery,
-        categoryTransactionsQuery, summaryQuery, cashFlowRatesLoading, missingCashFlowRates,
-        internalTransfers, transferRatesLoading, openInternalTransfers,
+        summaryQuery, cashFlowRatesLoading, missingCashFlowRates,
+        internalTransfers, transfersIncluded, transferRatesLoading, openInternalTransfers,
         cashFlowConversion, hasCashFlow, cashFlowChartData, openFlow, categoryMode,
         setCategoryMode, expenseParentName, expenseAutoExpanded, expenseSlices, setExpenseParentId,
         incomeParentName, incomeAutoExpanded, incomeSlices, setIncomeParentId, selectCategory,
@@ -34,14 +35,14 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
     const scopePending = accountsQuery.isLoading || (accountsQuery.isFetching && !accountsQuery.currentData);
     const categoryPending = scopePending || categoryPanelLoading
         || (categoriesQuery.isFetching && !categoriesQuery.currentData)
-        || (categoryTransactionsQuery.isFetching && !categoryTransactionsQuery.currentData);
+        || (summaryQuery.isFetching && !summaryQuery.currentData);
     const moneyPending = scopePending || balancePanelLoading
         || (accountBalancesQuery.isFetching && !accountBalancesQuery.currentData);
     const moneyError = accountsQuery.isError || accountBalancesQuery.isError
         || (!moneyPending && balancePanelError);
     const flowPending = scopePending || summaryQuery.isLoading || cashFlowRatesLoading
         || (summaryQuery.isFetching && !summaryQuery.currentData);
-    const categoryError = accountsQuery.isError || categoriesQuery.isError || categoryTransactionsQuery.isError || (!baseCurrency && summaryQuery.isError);
+    const categoryError = accountsQuery.isError || categoriesQuery.isError || summaryQuery.isError;
     // Compare displayed totals without changing the source values or chart proportions.
     const monthlyResult = cashFlowConversion?.isComplete
         ? Math.round((displayedDashboardAmount(cashFlowConversion.income) - displayedDashboardAmount(Math.abs(cashFlowConversion.expense))) * 100) / 100
@@ -58,7 +59,7 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
     );
 
     const distributionState = {
-        baseCurrency, categoryMode, scopeKey: `${selectedLinkedUserId}:${currentPeriodLabel}`,
+        baseCurrency, categoryMode, scopeKey: `${selectedLinkedUserId}:${currentPeriodLabel}:${transfersIncluded}`,
         pending: categoryPending, error: categoryError, unavailable,
     };
 
@@ -136,7 +137,7 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
                     <IncomeDistribution
                         {...distributionState}
                         autoExpanded={incomeAutoExpanded}
-                        canDrill={(slice) => Boolean(categoriesQuery.currentData?.some((category) => category.parentId === slice.id))}
+                        canDrill={(slice) => hasDashboardCategoryChildren(categoriesQuery.currentData ?? [], slice.id)}
                         missingRates={categoryConversion.incomeMissingRates}
                         onReturnToParents={() => setIncomeParentId(null)}
                         onSelectCategory={(slice) => selectCategory("income", slice)}
@@ -184,6 +185,7 @@ const VisualDashboard = ({ data }: { data: DashboardData }) => {
                                     <h3 id="visual-transfers-title"><ArrowLeftRight size={17} aria-hidden="true" />{t("dashboard.visual.transfersTitle")}</h3>
                                     <InExButton kind="ghost" size="sm" onClick={openInternalTransfers}>{t("dashboard.visual.transfersDetails")}</InExButton>
                                 </div>
+                                {transfersIncluded && <p className="visual-dashboard-transfers__note">{t("reports.internalTransfersIncluded")}</p>}
                                 {transferRatesLoading ? <span role="status">{t("dashboard.cashFlow.loading")}</span>
                                     : !internalTransfers.isComplete ? (
                                         <div className="visual-dashboard-transfers__unavailable" role="status">

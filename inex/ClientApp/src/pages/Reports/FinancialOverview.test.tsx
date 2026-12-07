@@ -15,6 +15,7 @@ import type { ExchangeRateItem } from "../../store/rates/rates-slice";
 import ratesSlice from "../../store/rates/rates-slice";
 import { reportApi } from "../../store/report/report-api";
 import { transactionsApi } from "../../store/transactions/transactions-api";
+import { parseTransactionFilterParam } from "../Transactions/transaction-filter-url";
 import Reports from "../Reports";
 import ReportFinancialOverview from "./ReportFinancialOverview";
 import ReportList from "./ReportList";
@@ -76,6 +77,24 @@ const activity = [
 const transactionsResponse = (rows = activity) => ({
     data: { data: rows.map((row, index) => ({ ...row, id: index + 1 })) },
 });
+const getCategoryScope = (response: ReturnType<typeof transactionsResponse>, includeTransfers: boolean) => ({
+    categoryCashFlowBuckets: response.data.data
+        .filter(({ categoryId }) => categoryId < 30 || includeTransfers && categoryId === 30)
+        .map(({ categoryId, amount, accountCurrency, created }) => ({
+            categoryId, currency: accountCurrency, date: created.slice(0, 10), recordCount: 1,
+            income: Math.max(amount, 0), expense: Math.min(amount, 0),
+        })),
+});
+
+function summaryResponse(current: ReturnType<typeof transactionsResponse>, currency = "USD",
+    previous?: ReturnType<typeof transactionsResponse>, includeTransfers = false) {
+    return { data: {
+        baseCurrency: currency,
+        internalTransferAccountingMode: includeTransfers ? 1 : 0,
+        currentScope: getCategoryScope(current, includeTransfers),
+        previousScope: previous ? getCategoryScope(previous, includeTransfers) : undefined,
+    } };
+}
 const categoriesResponse = { data: { data: categories } };
 const currenciesResponse = { data: [{ id: 1, key: "USD", name: "US Dollar" }] };
 
@@ -140,14 +159,15 @@ const renderReports = (entry = "/reports/overview", store = makeStore()) => rend
 
 const requestedTransactions = () => apiClientMock.mock.calls
     .map(([{ url }]) => new URL(url, "https://inex.example.test"))
-    .filter(({ pathname }) => pathname === "/transactions")
+    .filter(({ pathname }) => pathname === "/transactions/summary")
     .map(({ searchParams }) => searchParams);
 const compareLabel = "reports.overview.compare";
 const summaryRegion = () => within(screen.getByRole("region", { name: "reports.overview.summary" }));
 const expenseDistribution = () => within(screen.getByRole("region", { name: "dashboard.visual.expensesTitle" }));
 
 describe("Financial Overview report", () => {
-    let getTransactions: (params: URLSearchParams) => unknown;
+    let getTransactions: (params: URLSearchParams) => ReturnType<typeof transactionsResponse> | Promise<ReturnType<typeof transactionsResponse>>;
+    let includeTransfers: boolean;
     let cachedRates: ExchangeRateItem[];
 
     beforeEach(() => {
@@ -158,6 +178,7 @@ describe("Financial Overview report", () => {
         apiClientMock.mockReset();
         apiClientMock.get.mockReset();
         getTransactions = () => transactionsResponse();
+        includeTransfers = false;
         cachedRates = [];
         apiClientMock.mockImplementation(async ({ url }: { url: string }) => {
             const request = new URL(url, "https://inex.example.test");
@@ -165,7 +186,19 @@ describe("Financial Overview report", () => {
                 case "/accounts": return { data: { data: [] } };
                 case "/categories": return categoriesResponse;
                 case "/currencies": return currenciesResponse;
-                case "/transactions": return getTransactions(request.searchParams);
+                case "/transactions/summary": {
+                    const params = request.searchParams;
+                    const currency = params.get("linkedUserId") === "2" ? "PLN" : "USD";
+                    const referenceStart = params.get("referenceStartDate");
+                    const referenceEnd = params.get("referenceEndDate");
+                    const current = getTransactions(params);
+                    if (!referenceStart || !referenceEnd) return summaryResponse(await current, currency, undefined, includeTransfers);
+                    const referenceParams = new URLSearchParams(params);
+                    referenceParams.set("startDate", referenceStart);
+                    referenceParams.set("endDate", referenceEnd);
+                    const [primary, previous] = await Promise.all([current, getTransactions(referenceParams)]);
+                    return summaryResponse(primary, currency, previous, includeTransfers);
+                }
                 default: throw new Error(`Unexpected request: ${url}`);
             }
         });
@@ -293,7 +326,9 @@ describe("Financial Overview report", () => {
         await user.click(groceries);
         expect(screen.getByText("Transaction drill-down")).toBeVisible();
         const drillDown = new URL(screen.getByLabelText("Test route").textContent ?? "", "https://inex.example.test");
-        expect(drillDown.searchParams.get("filter")).toBe("categoryIds:11;start:2024-12-31;end:2025-01-01;type:expense;");
+        expect(parseTransactionFilterParam(drillDown.searchParams.get("filter"))).toMatchObject({
+            categoryIds: [11], analyticalFlow: "expense", type: "all", reportCurrency: "USD", reportOwnerId: 1,
+        });
     });
 
     it("keeps all income categories accessible and shows tiny positive shares", async () => {
@@ -397,7 +432,7 @@ describe("Financial Overview report", () => {
 
         apiClientMock.mockImplementation(async ({ url }) => {
             if (url.startsWith("/categories?")) return { data: { data: [{ id: 20, name: "Stipend" }] } };
-            if (url.startsWith("/transactions?")) return transactionsResponse([transaction(20, 32)]);
+            if (url.startsWith("/transactions/summary?")) return summaryResponse(transactionsResponse([transaction(20, 32)]));
             throw new Error(`Unexpected request: ${url}`);
         });
         act(() => store.dispatch(setCredentials({
@@ -427,7 +462,7 @@ describe("Financial Overview report", () => {
         const expenseChange = summaryRegion().getByLabelText("reports.overview.decreasedBy: 50.00 USD");
         expect(expenseChange.closest("[data-tone]")).toHaveAttribute("data-tone", "income");
         expect(summaryRegion().getByLabelText("reports.overview.increasedBy: 25.25 USD")).toBeVisible();
-        expect(requestedTransactions()[1].get("endDate")).toBe("2024-12-30T23:59:59");
+        expect(requestedTransactions()[1].get("referenceEndDate")).toBe("2024-12-30T23:59:59");
         expect(requestedTransactions()[1].get("mode")).toBe("active");
         const expenses = expenseDistribution();
         const income = within(screen.getByRole("region", { name: "dashboard.visual.incomeTitle" }));
@@ -479,7 +514,8 @@ describe("Financial Overview report", () => {
         expect(summaryRegion().getAllByText("reports.overview.comparisonUnavailable")).toHaveLength(3);
         expect(screen.getByText("Salary")).toBeVisible();
 
-        getTransactions = () => transactionsResponse([]);
+        getTransactions = (params) => params.get("startDate") === "2024-12-30T00:00:00"
+            ? transactionsResponse([]) : transactionsResponse();
         await user.click(screen.getByRole("button", { name: "reports.retry" }));
         expect(await summaryRegion().findByLabelText("reports.overview.increasedBy: 160.25 USD")).toBeVisible();
         expect(summaryRegion().getByLabelText("reports.overview.increasedBy: 50.00 USD").closest("[data-tone]"))
@@ -513,7 +549,7 @@ describe("Financial Overview report", () => {
         expect(summaryRegion().getByLabelText("primitives.kindLabel.income: +86.00 PLN")).toBeVisible();
         expect(expenseDistribution().getByLabelText("reports.overview.comparisonUnavailable")).toBeVisible();
         expect(expenseDistribution().getByLabelText("reports.overview.decreasedBy: 3.00 PLN")).toBeVisible();
-        expect(requestedTransactions().filter((params) => params.get("linkedUserId") === "2")).toHaveLength(2);
+        expect(requestedTransactions().filter((params) => params.get("linkedUserId") === "2")).toHaveLength(1);
         expect(apiClientMock.get).toHaveBeenCalledExactlyOnceWith("/exchange/rates/cached", {
             params: { startDate: "2024-12-30", endDate: "2024-12-30", linkedUserId: 2 },
         });
@@ -527,7 +563,7 @@ describe("Financial Overview report", () => {
         await user.click(compare);
         await user.click(compare);
         expect(await summaryRegion().findByLabelText("reports.overview.decreasedBy: 13.00 PLN")).toBeVisible();
-        expect(requestedTransactions()).toHaveLength(4);
+        expect(requestedTransactions()).toHaveLength(5);
         expect(apiClientMock.get).toHaveBeenCalledTimes(2);
     });
 
@@ -633,8 +669,8 @@ describe("Financial Overview report", () => {
         expect(await summaryRegion().findAllByLabelText("reports.overview.increasedBy: 40.00 USD")).toHaveLength(2);
         await act(async () => finishObsoleteReference?.(transactionsResponse([transaction(20, 9999)])));
         expect(summaryRegion().getAllByLabelText("reports.overview.increasedBy: 40.00 USD")).toHaveLength(2);
-        const previousRequest = requestedTransactions().find((params) => params.get("startDate") === rangeStart(prior));
-        expect(previousRequest?.get("endDate")).toBe(prior.endOf("month").format("YYYY-MM-DDT23:59:59"));
+        const previousRequest = requestedTransactions().find((params) => params.get("referenceStartDate") === rangeStart(prior));
+        expect(previousRequest?.get("referenceEndDate")).toBe(prior.endOf("month").format("YYYY-MM-DDT23:59:59"));
     });
 
     it("refreshes both ranges on a report revisit after active-account activity changes", async () => {
@@ -657,6 +693,26 @@ describe("Financial Overview report", () => {
         await screen.findByText("Salary");
         await user.click(screen.getByRole("checkbox", { name: compareLabel }));
         expect(await summaryRegion().findAllByLabelText("reports.overview.increasedBy: 50.00 USD")).toHaveLength(2);
-        expect(requestedTransactions().filter((params) => params.get("startDate") === "2024-12-30T00:00:00")).toHaveLength(2);
+        expect(requestedTransactions().filter((params) => params.get("referenceStartDate") === "2024-12-30T00:00:00")).toHaveLength(2);
+    });
+
+    it("revalidates cached comparisons when the linked owner changes accounting mode between toggles", async () => {
+        const user = userEvent.setup();
+        const store = makeStore();
+        store.dispatch(linkedAccountSlice.actions.selectLinkedUser(2));
+        getTransactions = (params) => transactionsResponse(params.get("startDate") === "2024-12-31T00:00:00"
+            ? [transaction(20, 100, "PLN"), transaction(30, 50, "PLN")]
+            : [transaction(20, 20, "PLN")]);
+        renderReports("/reports/overview?start=2024-12-31&end=2024-12-31", store);
+        await screen.findByText("Salary");
+        const compare = screen.getByRole("checkbox", { name: compareLabel });
+        await user.click(compare);
+        expect(await summaryRegion().findAllByLabelText("reports.overview.increasedBy: 80.00 PLN")).toHaveLength(2);
+        await user.click(compare);
+        includeTransfers = true;
+        await user.click(compare);
+        expect(await summaryRegion().findAllByLabelText("reports.overview.increasedBy: 130.00 PLN")).toHaveLength(2);
+        expect(requestedTransactions().filter((params) => params.has("referenceStartDate") && params.get("linkedUserId") === "2"))
+            .toHaveLength(2);
     });
 });

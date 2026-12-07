@@ -247,6 +247,13 @@
   background: transparent;
 }
 
+.category-report__transfers-note {
+  color: var(--fg-2);
+  font-size: 13px;
+  margin: 0;
+  padding: 8px 16px 0;
+}
+
 .category-report__transfers > dl > div {
   padding: 0;
   background: transparent;

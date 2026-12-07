@@ -1,4 +1,5 @@
 using System.Globalization;
+using inex.Data.Models;
 using inex.Services.Models.Records.Report;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -109,20 +110,28 @@ public sealed class MonthlyFinancialReportDocument : IDocument
     {
         Section(container, "Internal transfers", content =>
         {
-            content.Row(row =>
+            content.Column(column =>
             {
-                SummaryMetric(row.RelativeItem(), "Received", FormatAmount(_report.InternalTransfers.AmountReceived), PositiveColor);
-                SummaryMetric(row.RelativeItem(), "Sent", FormatAmount(_report.InternalTransfers.AmountSent), NegativeColor);
-                SummaryMetric(
-                    row.RelativeItem(),
-                    "Net change",
-                    FormatAmount(_report.InternalTransfers.NetChange),
-                    _report.InternalTransfers.NetChange >= 0 ? PositiveColor : NegativeColor);
-                SummaryMetric(
-                    row.RelativeItem(),
-                    "Transactions",
-                    _report.InternalTransfers.TransactionCount.ToString(CultureInfo.InvariantCulture),
-                    MutedColor);
+                column.Item().Row(row =>
+                {
+                    SummaryMetric(row.RelativeItem(), "Received", FormatAmount(_report.InternalTransfers.AmountReceived), PositiveColor);
+                    SummaryMetric(row.RelativeItem(), "Sent", FormatAmount(_report.InternalTransfers.AmountSent), NegativeColor);
+                    SummaryMetric(
+                        row.RelativeItem(),
+                        "Net change",
+                        FormatAmount(_report.InternalTransfers.NetChange),
+                        _report.InternalTransfers.NetChange >= 0 ? PositiveColor : NegativeColor);
+                    SummaryMetric(
+                        row.RelativeItem(),
+                        "Transactions",
+                        _report.InternalTransfers.TransactionCount.ToString(CultureInfo.InvariantCulture),
+                        MutedColor);
+                });
+                if (_report.InternalTransferAccountingMode == InternalTransferAccountingMode.IncomeAndExpense)
+                {
+                    column.Item().PaddingTop(8).Text("Internal transfers are already included in income and expense totals.")
+                        .FontColor(MutedColor);
+                }
             });
         });
     }

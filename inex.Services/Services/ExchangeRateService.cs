@@ -102,7 +102,15 @@ public class ExchangeRateService : Service, IExchangeRateService
         => Get(userId, date, date, baseCurrency, ct);
 
     /// <summary>Returns recorded rates without contacting a provider or repairing the cache. Today's temporary rates are usable.</summary>
-    public async Task<ListResponse<ExchangeRateResponse>> GetCached(int userId, DateTime start, DateTime end, string baseCurrency = "", CancellationToken ct = default)
+    public Task<ListResponse<ExchangeRateResponse>> GetCached(int userId, DateTime start, DateTime end, string baseCurrency = "", CancellationToken ct = default)
+        => ReadCachedRates(userId, start, end, baseCurrency, forCategoryReport: false, ct);
+
+    public Task<ListResponse<ExchangeRateResponse>> GetCachedForCategoryReport(int userId, DateTime start, DateTime end,
+        string baseCurrency, CancellationToken ct = default)
+        => ReadCachedRates(userId, start, end, baseCurrency, forCategoryReport: true, ct);
+
+    private async Task<ListResponse<ExchangeRateResponse>> ReadCachedRates(int userId, DateTime start, DateTime end,
+        string baseCurrency, bool forCategoryReport, CancellationToken ct)
     {
         if (end < start)
         {
@@ -113,11 +121,16 @@ public class ExchangeRateService : Service, IExchangeRateService
         DateTime startDate = start.Date;
         DateTime endDate = end.Date;
         DateTime today = _clock.UtcNow.Date;
+        if (forCategoryReport && endDate > today)
+        {
+            endDate = today;
+        }
+
         IQueryable<ExchangeRate> rates = DbInEx.ExchangeRateRepository.Get(true)
             .Where(rate => rate.Created >= startDate
                 && rate.Created <= endDate
                 && rate.FromCode == baseCurrency
-                && (!rate.IsTemporary || rate.Created == today));
+                && (forCategoryReport || !rate.IsTemporary || rate.Created == today));
 
         List<ExchangeRate> cachedRates = await rates
             .OrderBy(rate => rate.Created)

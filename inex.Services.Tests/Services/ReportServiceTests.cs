@@ -94,6 +94,8 @@ public class ReportServiceTests
         var months = (await service.GetMonthlyHistory(UserId, ClockNow.Year, "USD")).Data.ToList();
 
         Assert.Equal(120m, months.Sum(month => month.Savings));
+        Assert.Equal(ClockNow.Date.AddDays(1).AddTicks(-1), months[ClockNow.Month - 1].PeriodEnd);
+        Assert.Null(months[ClockNow.Month].PeriodEnd);
         exchangeRates.VerifyNoOtherCalls();
     }
 
@@ -181,6 +183,61 @@ public class ReportServiceTests
         Assert.Equal(40m, result.Metadata.InternalTransfers.NetChange);
         Assert.Equal(2, result.Metadata.InternalTransfers.TransactionCount);
         Assert.DoesNotContain(result.Data, row => row.Id is 12 or 13);
+    }
+
+    [Fact]
+    public async Task CategoryAndHistoryReports_RecalculateBookedTransfersWithTheCurrentOwnerModeAndDatedRates()
+    {
+        var owner = new AppUser { Id = UserId };
+        var postingDate = Start.AddDays(1);
+        var rate = Rate("EUR", 2m, postingDate);
+        var exchangeRates = new Mock<IExchangeRateService>();
+        exchangeRates.Setup(service => service.GetForDates(UserId,
+                It.IsAny<IReadOnlyCollection<(DateTime, string)>>(), "USD", CancellationToken.None))
+            .ReturnsAsync(new ListResponse<ExchangeRateResponse> { Data = [rate] });
+        var service = CreateService(
+            categories:
+            [
+                Category(10, "Salary"),
+                Category(11, "Groceries"),
+                Category(12, "Internal transfer", isSystem: true) with { SystemCode = "internal-transfer" },
+                Category(13, "Transfer", isSystem: true) with { SystemCode = "transfer" },
+                Category(14, "Correction", isSystem: true) with { SystemCode = "correction" },
+            ],
+            accounts: [Account(20, "USD"), Account(21, "EUR", isEnabled: false)],
+            transactions:
+            [
+                Transaction(1, 20, 10, 5000m, postingDate),
+                Transaction(2, 20, 11, -3000m, postingDate),
+                Transaction(3, 21, 12, 2000m, postingDate),
+                Transaction(4, 21, 12, -3000m, postingDate),
+                Transaction(5, 20, 13, 30m, postingDate),
+                Transaction(6, 20, 14, -50m, postingDate),
+            ],
+            rates: [rate], exchangeRateServiceOverride: exchangeRates, reportOwner: owner);
+
+        var separateCategory = await service.GetCategoriesReportData(UserId, "USD", Filters());
+        var separateMonth = (await service.GetMonthlyHistory(UserId, 2026, "USD")).Data.Single(row => row.Month == 5);
+        owner.InternalTransferAccountingMode = InternalTransferAccountingMode.IncomeAndExpense;
+        var includedCategory = await service.GetCategoriesReportData(UserId, "USD", Filters());
+        var includedMonth = (await service.GetMonthlyHistory(UserId, 2026, "USD")).Data.Single(row => row.Month == 5);
+
+        Assert.Equal((5000m, 3000m), (separateCategory.Metadata.TotalIncome, separateCategory.Metadata.TotalOutcome));
+        Assert.Equal((6000m, 4500m), (includedCategory.Metadata.TotalIncome, includedCategory.Metadata.TotalOutcome));
+        Assert.Equal((5000m, -3000m, 2000m), (separateMonth.Income, separateMonth.Expense, separateMonth.Savings));
+        Assert.Equal((6000m, -4500m, 1500m), (includedMonth.Income, includedMonth.Expense, includedMonth.Savings));
+        Assert.Equal(InternalTransferAccountingMode.IncomeAndExpense, includedMonth.InternalTransferAccountingMode);
+        Assert.Equal(InternalTransferAccountingMode.IncomeAndExpense, includedCategory.Metadata.InternalTransferAccountingMode);
+        Assert.Equal(12, includedCategory.Metadata.InternalTransferCategoryId);
+        Assert.Equal(separateCategory.Data.ToArray(), includedCategory.Data.ToArray());
+        Assert.Equal(separateCategory.Metadata.InternalTransfers, includedCategory.Metadata.InternalTransfers);
+        Assert.Equal(new InternalTransferSummary
+        {
+            AmountReceived = 1000m,
+            AmountSent = 1500m,
+            NetChange = -500m,
+            TransactionCount = 2,
+        }, includedCategory.Metadata.InternalTransfers);
     }
 
     [Fact]
@@ -297,6 +354,44 @@ public class ReportServiceTests
         Assert.Equal(2, report.InternalTransfers.TransactionCount);
         Assert.Equal(10m, report.OpeningBalance);
         Assert.Equal(126m, report.ClosingBalance);
+    }
+
+    [Fact]
+    public async Task GetMonthlyFinancialReport_IncludesBothDirectionsOfBalancedTransfersInPersonalReports()
+    {
+        var owner = new AppUser { Id = UserId, Currency = new Currency { Key = "USD" } };
+        var service = CreateService(
+            categories:
+            [
+                Category(10, "Salary"),
+                Category(11, "Internal transfer", isSystem: true) with { SystemCode = "internal-transfer" },
+                Category(12, "Correction", isSystem: true) with { SystemCode = "correction" },
+            ],
+            accounts: [Account(20, "USD")],
+            transactions:
+            [
+                Transaction(1, 20, 10, 50m),
+                Transaction(2, 20, 11, 5m),
+                Transaction(3, 20, 11, -5m),
+                Transaction(4, 20, 12, 20m),
+            ],
+            rates: [], reportOwner: owner);
+
+        MonthlyFinancialReport separate = await service.GetMonthlyFinancialReport(UserId, 2026, 5);
+        owner.InternalTransferAccountingMode = InternalTransferAccountingMode.IncomeAndExpense;
+        MonthlyFinancialReport included = await service.GetMonthlyFinancialReport(UserId, 2026, 5);
+        byte[] pdf = await service.GetMonthlyFinancialReportPdf(UserId, 2026, 5);
+
+        Assert.Equal(InternalTransferAccountingMode.IncomeAndExpense, included.InternalTransferAccountingMode);
+        Assert.Equal((55m, 5m, 50m), (included.TotalIncome, included.TotalExpenses, included.SurplusOrDeficit));
+        Assert.Equal(separate.OpeningBalance, included.OpeningBalance);
+        Assert.Equal(separate.ClosingBalance, included.ClosingBalance);
+        Assert.Equal(separate.InternalTransfers, included.InternalTransfers);
+        Assert.Equal(0m, included.InternalTransfers.NetChange);
+        Assert.Contains(new MonthlyReportCategory("Internal transfer", 5m), included.IncomeCategories);
+        Assert.Equal(new MonthlyReportCategory("Internal transfer", 5m), Assert.Single(included.ExpenseCategories));
+        Assert.Equal("Internal transfer", Assert.Single(included.LargestExpenses).Category);
+        Assert.True(pdf.AsSpan().StartsWith("%PDF"u8));
     }
 
     [Fact]
@@ -556,6 +651,7 @@ public class ReportServiceTests
     public async Task GetMonthlyFinancialReport_IncludesExplicitlySelectedActiveLinkedUserWithoutMergingCategories()
     {
         const int linkedUserId = 84;
+        var internalTransferCategory = Category(11, "Internal transfer", isSystem: true) with { SystemCode = "internal-transfer" };
         var uow = new Mock<IInExUnitOfWork>();
         var accountService = new Mock<IAccountService>();
         var categoryService = new Mock<ICategoryService>();
@@ -567,8 +663,16 @@ public class ReportServiceTests
         userRepository.Setup(repository => repository.Get(true, It.IsAny<Expression<Func<AppUser, bool>>?>(), It.IsAny<Expression<Func<AppUser, object>>[]>()))
             .Returns(new[]
             {
-                new AppUser { Id = UserId, Currency = new Currency { Key = "USD" } },
-                new AppUser { Id = linkedUserId, Currency = new Currency { Key = "EUR" } },
+                new AppUser
+                {
+                    Id = UserId, Currency = new Currency { Key = "USD" },
+                    InternalTransferAccountingMode = InternalTransferAccountingMode.IncomeAndExpense,
+                },
+                new AppUser
+                {
+                    Id = linkedUserId, Currency = new Currency { Key = "EUR" },
+                    InternalTransferAccountingMode = InternalTransferAccountingMode.IncomeAndExpense,
+                },
             }.AsQueryable());
         linkRepository.Setup(repository => repository.Get(true, It.IsAny<Expression<Func<UserAccountLink, bool>>?>(), It.IsAny<Expression<Func<UserAccountLink, object>>[]>()))
             .Returns(new[]
@@ -583,13 +687,19 @@ public class ReportServiceTests
         accountService.Setup(service => service.Get(linkedUserId, ActivityMode.ACTIVE))
             .Returns(new ListResponse<AccountResponse> { Data = [Account(21, "EUR")] });
         categoryService.Setup(service => service.Get(UserId, ActivityMode.ALL))
-            .Returns(new ListResponse<CategoryResponse> { Data = [Category(10, "Salary")] });
+            .Returns(new ListResponse<CategoryResponse> { Data = [Category(10, "Salary"), internalTransferCategory] });
         categoryService.Setup(service => service.Get(linkedUserId, ActivityMode.ALL))
-            .Returns(new ListResponse<CategoryResponse> { Data = [Category(10, "Salary")] });
+            .Returns(new ListResponse<CategoryResponse> { Data = [Category(10, "Salary"), internalTransferCategory] });
         transactionService.Setup(service => service.Get(UserId, ActivityMode.ALL, It.IsAny<IDictionary<string, string>>()))
-            .Returns(new ListResponse<TransactionResponse> { Data = [Transaction(1, 20, 10, 100m, Start.AddDays(1))] });
+            .Returns(new ListResponse<TransactionResponse>
+            {
+                Data = [Transaction(1, 20, 10, 100m, Start.AddDays(1)), Transaction(3, 20, 11, -25m, Start.AddDays(1))]
+            });
         transactionService.Setup(service => service.Get(linkedUserId, ActivityMode.ALL, It.IsAny<IDictionary<string, string>>()))
-            .Returns(new ListResponse<TransactionResponse> { Data = [Transaction(2, 21, 10, 100m, Start.AddDays(1))] });
+            .Returns(new ListResponse<TransactionResponse>
+            {
+                Data = [Transaction(2, 21, 10, 100m, Start.AddDays(1)), Transaction(4, 21, 11, 50m, Start.AddDays(1))]
+            });
         exchangeRateService.Setup(service => service.Get(UserId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), "USD", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ListResponse<ExchangeRateResponse> { Data = [] });
         exchangeRateService.Setup(service => service.Get(linkedUserId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), "USD", It.IsAny<CancellationToken>()))
@@ -599,9 +709,12 @@ public class ReportServiceTests
 
         MonthlyFinancialReport report = await service.GetMonthlyFinancialReport(UserId, 2026, 5, linkedUserIds: [linkedUserId]);
 
+        Assert.Equal(InternalTransferAccountingMode.Separate, report.InternalTransferAccountingMode);
         Assert.Equal(150m, report.TotalIncome);
+        Assert.Equal(0m, report.TotalExpenses);
         Assert.Equal([50m, 100m], report.IncomeCategories.Select(category => category.Amount).Order().ToArray());
         Assert.Equal(2, report.IncomeCategories.Count(category => category.Name == "Salary"));
+        Assert.Equal((25m, 25m), (report.InternalTransfers.AmountReceived, report.InternalTransfers.AmountSent));
     }
 
     [Fact]
@@ -953,7 +1066,8 @@ public class ReportServiceTests
         IEnumerable<TransactionResponse> transactions,
         IEnumerable<ExchangeRateResponse> rates,
         IClock? clock = null,
-        Mock<IExchangeRateService>? exchangeRateServiceOverride = null)
+        Mock<IExchangeRateService>? exchangeRateServiceOverride = null,
+        AppUser? reportOwner = null)
     {
         var uow = new Mock<IInExUnitOfWork>();
         var accountService = new Mock<IAccountService>();
@@ -969,7 +1083,7 @@ public class ReportServiceTests
                 It.IsAny<Expression<Func<AppUser, object>>[]>()))
             .Returns(new[]
             {
-                new AppUser
+                reportOwner ?? new AppUser
                 {
                     Id = UserId,
                     CurrencyId = 1,
