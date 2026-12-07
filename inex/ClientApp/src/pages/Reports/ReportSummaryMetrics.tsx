@@ -10,12 +10,22 @@ interface SummaryMetric {
     detail?: ReactNode;
 }
 
+export function ReportSummaryAmount({ amount, currency }: { amount: string; currency: string }) {
+    return (
+        <span className="report-summary__amount">
+            <span>{amount}</span>
+            {currency && <> <small>{currency}</small></>}
+        </span>
+    );
+}
+
 export default function ReportSummaryMetrics({ metrics, reserveDetails }: {
     metrics: SummaryMetric[];
     reserveDetails?: boolean;
 }) {
     return (
-        <dl className="report-summary__metrics" style={{ "--metric-count": metrics.length } as CSSProperties}>
+        <dl className={reserveDetails ? "report-summary__metrics report-summary__metrics--with-details" : "report-summary__metrics"}
+            style={{ "--metric-count": metrics.length } as CSSProperties}>
             {metrics.map(({ key, label, value, highlight, tone, amountWidth, detail }) => (
                 <div key={key ?? label} className={highlight ? "report-summary__highlight" : undefined}>
                     <dt>{label}</dt>

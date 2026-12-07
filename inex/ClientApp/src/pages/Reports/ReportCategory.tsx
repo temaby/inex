@@ -17,7 +17,7 @@ import { createFixedAmountFormatter } from "../../utils/formatAmount";
 import type { ReportsHubContext } from "../Reports";
 import { buildTransactionFilterSearch } from "../Transactions/transaction-filter-url";
 import ReportAccessibleSummary from "./ReportAccessibleSummary";
-import ReportSummaryMetrics from "./ReportSummaryMetrics";
+import ReportSummaryMetrics, { ReportSummaryAmount } from "./ReportSummaryMetrics";
 import { getCategoryReportSections } from "./category-report-view";
 import type { CategorySection, CategorySort } from "./category-report-view";
 import "./reports.css";
@@ -270,7 +270,7 @@ const ReportCategory = () => {
         },
     ].map(({ amount, ...metric }) => ({
         ...metric,
-        value: renderAmount(amount),
+        value: <ReportSummaryAmount amount={amount} currency={currency} />,
         amountWidth: amount.length * 0.62,
     }));
 

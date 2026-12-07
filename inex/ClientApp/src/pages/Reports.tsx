@@ -12,6 +12,7 @@ import { useGetAccountsQuery } from "../store/accounts/accounts-api";
 import { useAppSelector } from "../store/hooks";
 import apiClient from "../utils/apiClient";
 import FinancialOverviewPeriodControls from "./Reports/FinancialOverviewPeriodControls";
+import ReportPageLayout from "./Reports/ReportPageLayout";
 import {
     getOverviewComparisonPeriod, readOverviewPeriod, type OverviewComparisonPeriod, type OverviewPeriod,
 } from "./Reports/financial-overview-period";
@@ -78,7 +79,6 @@ const Reports = () => {
     const isHub = normalizedPath === "/reports";
     const isHistory = normalizedPath === "/reports/history";
     const isBudget = normalizedPath === "/reports/budget";
-    const isCategory = normalizedPath === "/reports/category";
     const { selectedYear, selectedMonth } = useAppSelector((state) => state.budgetReport);
     const searchParams = new URLSearchParams(location.search);
     const now = dayjs();
@@ -187,13 +187,14 @@ const Reports = () => {
     const allReportsButton = (
         <InExButton
             kind="ghost"
+            className={isHistory ? "report-header-back cash-flow-print-hidden" : "report-header-back"}
             icon={<ArrowLeft size={16} aria-hidden="true" />}
             onClick={() => navigate("/reports")}
         >
             {t("reports.allReports")}
         </InExButton>
     );
-    const extra = isHub ? (
+    const hubControls = (
         <div className="reports-hub-controls">
             <DatePicker
                 picker="month"
@@ -224,58 +225,60 @@ const Reports = () => {
                 {t("reports.monthlyPdfExport")}
             </InExButton>
         </div>
-    ) : overviewPeriod && overviewComparisonPeriod ? (
+    );
+    const reportControls = overviewPeriod && overviewComparisonPeriod ? (
         <FinancialOverviewPeriodControls
             period={overviewPeriod}
             comparison={overviewComparisonPeriod}
             comparing={compareOverview}
             onCompareChange={setCompareOverview}
-            navigation={allReportsButton}
         />
     ) : (
-        <div className={isHistory ? "reports-drill-actions cash-flow-actions" : "reports-drill-actions"}>
-            <DatePicker
-                picker={isHistory ? "year" : "month"}
-                value={isHistory ? dayjs().year(historyYear) : reportMonth.isValid() ? reportMonth : null}
-                format={isHistory ? "YYYY" : dateFormat}
-                onChange={(date) => {
-                    if (!date) return;
-                    const query = isHistory ? `year=${date.year()}` : `interval=${date.format(dateFormat)}`;
-                    navigate(`${location.pathname}?${query}`);
-                }}
-                allowClear={false}
-                inputReadOnly
-                aria-label={t(isHistory ? "reports.yearControl" : "reports.monthControl")}
-            />
-            {allReportsButton}
-        </div>
+        <DatePicker
+            className={isHistory ? "report-period-picker report-period-picker--year" : "report-period-picker"}
+            picker={isHistory ? "year" : "month"}
+            value={isHistory ? dayjs().year(historyYear) : reportMonth.isValid() ? reportMonth : null}
+            format={isHistory ? "YYYY" : dateFormat}
+            onChange={(date) => {
+                if (!date) return;
+                const query = isHistory ? `year=${date.year()}` : `interval=${date.format(dateFormat)}`;
+                navigate(`${location.pathname}?${query}`);
+            }}
+            allowClear={false}
+            inputReadOnly
+            aria-label={t(isHistory ? "reports.yearControl" : "reports.monthControl")}
+        />
+    );
+
+    const report = (
+        <>
+            {isLinkedMode && (
+                <Alert
+                    className="reports-linked-alert"
+                    message={t("linkedAccount.readOnly", {
+                        username: selectedLinkedAccount?.username ?? "",
+                    })}
+                    showIcon
+                    type="info"
+                />
+            )}
+            <Outlet context={{
+                period: hubPeriod, periodLabel, historyYear, reportMonth, overviewPeriod, overviewComparison,
+            } satisfies ReportsHubContext} />
+        </>
     );
 
     return (
         <>
-            <BasicPage
-                frame="analytics"
-                title={title}
-                headerClassName={isOverview ? "inex-page-head--overview" : undefined}
-                subtitle={isHub ? t("reports.subtitleHub") : isHistory || isCategory || isOverview ? undefined : t("reports.subtitleDrilldown")}
-                extra={extra}
-            >
-                <div className="reports-route">
-                    {isLinkedMode ? (
-                        <Alert
-                            className="reports-linked-alert"
-                            message={t("linkedAccount.readOnly", {
-                                username: selectedLinkedAccount?.username ?? "",
-                            })}
-                            showIcon
-                            type="info"
-                        />
-                    ) : null}
-                    <Outlet context={{
-                        period: hubPeriod, periodLabel, historyYear, reportMonth, overviewPeriod, overviewComparison,
-                    } satisfies ReportsHubContext} />
-                </div>
-            </BasicPage>
+            {isHub ? (
+                <BasicPage frame="analytics" title={title} subtitle={t("reports.subtitleHub")} extra={hubControls}>
+                    <div className="reports-route">{report}</div>
+                </BasicPage>
+            ) : (
+                <ReportPageLayout title={title} controls={reportControls} back={allReportsButton}>
+                    {report}
+                </ReportPageLayout>
+            )}
             <Modal
                 title={t("reports.monthlyPdfConfigureTitle")}
                 open={isMonthlyPdfConfigurationOpen}

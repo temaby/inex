@@ -56,7 +56,16 @@ const states = [
     routePath: overviewRoute,
     interaction: "compare-overview-periods",
   })),
-  ...[1280, 360].map((width) => ({
+  ...[769, 721].map((width) => ({
+    name: `overview-boundary-${width}`,
+    screenshot: `overview-boundary-${width}.png`,
+    viewport: { width, height: defaultViewportHeight },
+    scenario: "russian",
+    language: "ru",
+    routePath: overviewRoute,
+    interaction: "compare-overview-periods",
+  })),
+  ...[1280, 390, 360].map((width) => ({
     name: `overview-dense-${width}`,
     screenshot: `overview-dense-${width}.png`,
     viewport: { width, height: defaultViewportHeight },
@@ -73,6 +82,18 @@ const states = [
     routePath: overviewRoute + "?start=2027-01-15&end=2027-02-14",
     interaction: "compare-overview-periods",
   },
+  ...[
+    ["previous-month", "?period=previousMonth", "Compared with February 2026"],
+    ["custom-period", "?start=2026-04-15&end=2026-04-20", "Compared with April 9–14, 2026"],
+  ].map(([name, query, expectedTooltip]) => ({
+    name: `overview-comparison-${name}-390`,
+    screenshot: `overview-comparison-${name}-390.png`,
+    viewport: { width: 390, height: defaultViewportHeight },
+    scenario: "populated",
+    routePath: overviewRoute + query,
+    interaction: "compare-overview-periods",
+    expectedTooltip,
+  })),
   {
     name: "overview-comparison-disclosures-390",
     screenshot: "overview-comparison-disclosures-390.png",
@@ -114,7 +135,7 @@ const states = [
     interaction,
   })),
   ...["category", "budget", "history"].flatMap((report) =>
-    [1440, 1024, 390, 360].map((width) => ({
+    [1920, 1440, 1280, 1024, 768, 390, 360].map((width) => ({
       name: `${report}-typography-${width}`,
       screenshot: `${report}-typography-${width}.png`,
       viewport: { width, height: defaultViewportHeight },
@@ -469,8 +490,8 @@ function selectedMonthIndex(state) {
 }
 
 const overviewHeaderGeometry = `(() => {
-  const selectors = ['.inex-page-head__frame', '.inex-page-head__title', '.inex-page-head__right button', '.overview-period__preset',
-    '.overview-period__range', '.overview-period__compare'];
+  const selectors = ['.inex-page-head__frame', '.inex-page-head__title', '.report-header-back', '.overview-period__preset',
+    '.overview-period__range', '.overview-period__compare', '.overview-period__info'];
   return selectors.map((selector) => {
     const { left, top, width, height } = document.querySelector(selector).getBoundingClientRect();
     return [left, top, width, height];
@@ -479,7 +500,7 @@ const overviewHeaderGeometry = `(() => {
 
 const overviewChartSelector = '.overview-distributions .recharts-wrapper, [data-qa="visual-income-stack"]';
 const overviewPrimaryGeometry = `(() => {
-  const selectors = ['.report-summary__metrics > div', '.report-summary dt',
+  const selectors = ['.report-summary', '.report-summary__metrics > div', '.report-summary dt',
     '.report-summary dd:not(.report-summary__detail)', '.overview-distributions > section',
     ${JSON.stringify(overviewChartSelector)}, '.visual-dashboard-donut__center',
     '.overview-distributions .visual-dashboard-legend__name', '.overview-distributions .visual-dashboard-legend__percentage',
@@ -495,6 +516,39 @@ const overviewPrimaryGeometry = `(() => {
   })]));
 })()`;
 
+const visibleComparisonTooltip = `[...document.querySelectorAll(".overview-comparison-tooltip [role='tooltip']")]
+  .find((tooltip) => tooltip.getClientRects().length > 0)`;
+
+async function triggerComparisonTooltip(client, state, expectedOpen = true) {
+  const point = await evaluate(client, `(() => {
+    const { x, y, width, height } = document.querySelector('.overview-period__info').getBoundingClientRect();
+    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+  })()`);
+  if (state.viewport.width <= 768) {
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else {
+    await client.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+  }
+  await waitFor(client, `Boolean(${visibleComparisonTooltip}) === ${expectedOpen}`);
+}
+
+async function checkComparisonKeyboard(client) {
+  const press = async (key, windowsVirtualKeyCode) => {
+    await client.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code: key, windowsVirtualKeyCode });
+    await client.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode });
+  };
+  await evaluate(client, "document.querySelector('.overview-period__compare input').focus()");
+  await press("Tab", 9);
+  await waitFor(client, `document.activeElement.matches('.overview-period__info') &&
+    (${visibleComparisonTooltip})?.textContent ===
+    'Turn on comparison to see changes from the previous period.'`);
+  await press("Escape", 27);
+  await waitFor(client, `!(${visibleComparisonTooltip}) &&
+    document.activeElement.matches('.overview-period__info') &&
+    !document.querySelector('.overview-period__compare input').checked`);
+}
+
 async function applyInteraction(client, state) {
   if (state.interaction === "compare-overview-periods") {
     await evaluate(client, "document.fonts.ready.then(() => true)", true);
@@ -504,6 +558,9 @@ async function applyInteraction(client, state) {
     if (state.scenario === "overview-dense") {
       await evaluate(client, `document.querySelector('.visual-dashboard-expenses [data-category-key="other"]').click()`);
       await waitFor(client, "Boolean(document.querySelector('.visual-dashboard-legend__members button'))");
+    }
+    if (state.name === "overview-comparison-1440") {
+      await checkComparisonKeyboard(client);
     }
     const elapsed = state.name === "overview-comparison-elapsed-390";
     const failures = new Set();
@@ -523,9 +580,9 @@ async function applyInteraction(client, state) {
         }
       }
     };
-    const comparisonReady = state.name === "overview-comparison-long-russian-360" || state.scenario === "transfer-accounting-russian"
-      ? "document.querySelector('.overview-comparison-status').textContent === 'Сравнение периодов обновлено'"
-      : "document.querySelectorAll('.financial-overview .report-summary__detail [data-tone]').length === 3";
+    const comparisonReady = `document.querySelector('.overview-comparison-status').textContent === ${JSON.stringify(
+      state.language === "ru" ? "Сравнение периодов обновлено" : "Period comparison updated",
+    )}`;
     const toggle = async (enabled) => {
       await evaluate(client, "document.querySelector('.overview-period__compare input').click()");
       if (enabled && elapsed) {
@@ -533,7 +590,7 @@ async function applyInteraction(client, state) {
         await assertPrimaryGeometry();
       }
       await waitFor(client, enabled ? comparisonReady
-        : "document.querySelector('.overview-period__dates:empty') && Boolean(document.querySelector('.report-summary'))");
+        : "!document.querySelector('.overview-period__compare input').checked && Boolean(document.querySelector('.report-summary'))");
       const current = JSON.stringify(await evaluate(client, overviewHeaderGeometry));
       if (current !== original) failures.add("header geometry changed when toggling comparison");
       if (!await evaluate(client, "window.overviewCharts.every((chart) => chart.isConnected)")) {
@@ -553,6 +610,19 @@ async function applyInteraction(client, state) {
       if (closed.length !== 2 || closed.some((value) => !value)) throw new Error("Expected two collapsed disclosures with one category each");
       await evaluate(client, `${disclosures}[0].querySelector('summary').click()`);
       await assertPrimaryGeometry();
+    }
+    const beforeOverlay = await evaluate(client, overviewPrimaryGeometry);
+    await triggerComparisonTooltip(client, state);
+    if (state.name === "overview-comparison-360") {
+      await triggerComparisonTooltip(client, state, false);
+      await triggerComparisonTooltip(client, state);
+    }
+    if (JSON.stringify(await evaluate(client, overviewHeaderGeometry)) !== original
+        || JSON.stringify(await evaluate(client, overviewPrimaryGeometry)) !== JSON.stringify(beforeOverlay)) {
+      failures.add("opening the comparison tooltip moved the report");
+    }
+    if (!await evaluate(client, "document.querySelector('.overview-period__compare input').checked")) {
+      failures.add("opening the comparison tooltip changed the comparison checkbox");
     }
     return;
   }
@@ -607,20 +677,24 @@ async function applyInteraction(client, state) {
   }
 
   if (state.interaction === "change-report-month") {
-    await evaluate(client, "document.querySelector('.reports-drill-actions input').click()");
+    await evaluate(client, "document.querySelector('.report-period-picker input').click()");
     await waitFor(client, "Boolean(document.querySelector('.ant-picker-cell[title=\"2026-03\"]'))");
     await evaluate(client, "document.querySelector('.ant-picker-cell[title=\"2026-03\"] .ant-picker-cell-inner').click()");
-    await waitFor(client, "location.search === '?interval=2026-03' && document.querySelector('.reports-drill-actions input').value === '2026-03'");
+    await waitFor(client, "location.search === '?interval=2026-03' && document.querySelector('.report-period-picker input').value === '2026-03'");
     await waitForReportsReady(client, state);
     return;
   }
 
   if (state.interaction === "cash-flow-select") {
     const monthIndex = selectedMonthIndex(state);
-    await evaluate(client, `document.querySelectorAll('.cash-flow-chart__months button')[${monthIndex}].click()`);
-    await waitFor(client, `document.activeElement === document.querySelector('.cash-flow-chart__detail a') &&
-      document.querySelectorAll('.cash-flow-chart__months button')[${monthIndex}].getAttribute('aria-pressed') === 'true' &&
-      Boolean(document.querySelector('.cash-flow-chart__highlight'))`);
+    const monthButton = `document.querySelectorAll('.cash-flow-chart__months button')[${monthIndex}]`;
+    await evaluate(client, `(() => { const month = ${monthButton}; month.focus(); month.click(); })()`);
+    const assertDetails = monthIndex >= chartMonthCount(state)
+      ? `document.activeElement === ${monthButton} && Boolean(document.querySelector('.cash-flow-chart__pending'))
+        && !document.querySelector('.cash-flow-chart__detail a')`
+      : "document.activeElement === document.querySelector('.cash-flow-chart__detail a')";
+    await waitFor(client, `${monthButton}.getAttribute('aria-pressed') === 'true' &&
+      Boolean(document.querySelector('.cash-flow-chart__highlight')) && ${assertDetails}`);
     if (state.viewport.width <= 768) await waitFor(client, cashFlowDetailClearsBottomNav);
     return;
   }
@@ -803,14 +877,14 @@ async function collectMetrics(client, state, apiRequestCount) {
       const rect = element.getBoundingClientRect();
       return rect.left >= -1 && rect.right <= innerWidth + 1 && rect.top >= -1 && rect.bottom <= innerHeight + 1;
     };
-    const controls = [...document.querySelectorAll('.overview-period__preset, .overview-period__range, .overview-period__compare')];
+    const controls = [...document.querySelectorAll('.overview-period__preset, .overview-period__range, .overview-period__comparison')];
     const popup = document.querySelector('.overview-period-popup:not(.ant-picker-dropdown-hidden) .ant-picker-panel-container');
     const cards = [...document.querySelectorAll('.overview-distributions > section')];
     const legend = [...document.querySelectorAll('.overview-distributions .visual-dashboard-legend > li > button')];
     const centerLabels = [...document.querySelectorAll('.overview-distributions .visual-dashboard-donut__center > span:first-child')];
-    const comparisonDates = document.querySelector('.overview-period__dates:not(:empty)');
+    const comparisonDates = ${visibleComparisonTooltip};
     const title = document.querySelector('.inex-page-head__title').getBoundingClientRect();
-    const nav = document.querySelector('.inex-page-head__right button');
+    const nav = document.querySelector('.report-header-back');
     const controlRects = controls.map((control) => control.getBoundingClientRect());
     const navRect = nav.getBoundingClientRect();
     const frame = nav.closest('.inex-page-head__frame').getBoundingClientRect();
@@ -822,9 +896,9 @@ async function collectMetrics(client, state, apiRequestCount) {
     const titleFits = innerWidth > 1200
       ? title.right < preset.left && title.top < preset.bottom && title.bottom > preset.top
       : title.bottom <= preset.top;
-    const periodFits = (innerWidth > 520 ? onRight(preset, range) : preset.bottom < range.top)
-      && (innerWidth > 730 ? onRight(range, compare) : range.bottom < compare.top);
-    const navigationFits = innerWidth > 920 ? onRight(compare, navRect) : compare.bottom < navRect.top;
+    const periodFits = frame.width > 700 ? onRight(preset, range) && onRight(range, compare)
+      : preset.bottom < range.top && range.bottom < compare.top;
+    const navigationFits = onRight(compare, navRect);
     const expenseDonut = cards[0]?.querySelector('.visual-dashboard-donut')?.getBoundingClientRect();
     const expenseLegend = cards[0]?.querySelector('.visual-dashboard-legend')?.getBoundingClientRect();
     const stack = [...document.querySelectorAll('[data-qa="visual-income-stack"] > button')];
@@ -842,8 +916,7 @@ async function collectMetrics(client, state, apiRequestCount) {
       comparisonDates: comparisonDates?.textContent ?? "",
       comparisonDatesFit: comparisonDates && withinViewport(comparisonDates)
         && comparisonDates.scrollWidth <= comparisonDates.clientWidth + 1
-        && comparisonDates.getBoundingClientRect().top >= Math.max(navRect.bottom, ...controlRects.map(({ bottom }) => bottom))
-        && Math.abs(comparisonDates.getBoundingClientRect().left - preset.left) <= 1,
+        && !comparisonDates.closest('.inex-page-head'),
       comparisonDeltas: [...document.querySelectorAll('.financial-overview .report-summary__detail:not(:empty)')].map((value) => ({
         text: value.textContent.replace(/\\s+/g, ' ').trim(),
         tone: value.querySelector('[data-tone]')?.dataset.tone,
@@ -882,6 +955,31 @@ async function collectMetrics(client, state, apiRequestCount) {
     };
   })()`) : null;
 
+  const reportLayout = await evaluate(client, `(() => {
+    const header = document.querySelector('.report-page-header .inex-page-head__frame');
+    const summary = document.querySelector('.report-summary');
+    const back = document.querySelector('.report-header-back');
+    const content = summary?.nextElementSibling;
+    if (!header || !summary || !back || !content) return null;
+    const title = header.querySelector('h1');
+    const titleStyle = getComputedStyle(title);
+    const summaryStyle = getComputedStyle(summary);
+    const bounds = (element) => element.getBoundingClientRect();
+    return {
+      left: bounds(summary).left,
+      width: bounds(summary).width,
+      headerLeft: bounds(header).left,
+      headerWidth: bounds(header).width,
+      backInset: bounds(header).right - bounds(back).right,
+      titleFont: [titleStyle.fontFamily, titleStyle.fontSize, titleStyle.fontWeight, titleStyle.lineHeight],
+      summarySurface: [summaryStyle.backgroundColor, summaryStyle.borderColor, summaryStyle.borderRadius],
+      controlHeights: [...header.querySelectorAll('.ant-picker, .ant-select, .report-header-back, .overview-period__info, .overview-period__compare')].map((control) => bounds(control).height),
+      headerGap: bounds(summary).top - bounds(header).bottom,
+      contentGap: bounds(content).top - bounds(summary).bottom,
+      summaryTop: bounds(summary).top + scrollY,
+      primaryTop: bounds(content).top + scrollY,
+    };
+  })()`);
   await evaluate(client, "window.scrollTo(0, document.documentElement.scrollHeight)");
   await wait(150);
 
@@ -902,8 +1000,8 @@ async function collectMetrics(client, state, apiRequestCount) {
     const reportPanels = Array.from(document.querySelectorAll(".report-panel"));
     const summaryBars = Array.from(document.querySelectorAll(".report-summary"));
     const summaryCells = Array.from(document.querySelectorAll(".report-summary .report-summary__metrics > div"));
-    const headerPicker = document.querySelector(".reports-drill-actions .ant-picker")?.getBoundingClientRect();
-    const headerButton = document.querySelector(".reports-drill-actions > button")?.getBoundingClientRect();
+    const headerPicker = document.querySelector(".report-period-picker")?.getBoundingClientRect();
+    const headerButton = document.querySelector(".report-header-back")?.getBoundingClientRect();
     const tableRows = Array.from(document.querySelectorAll(".report-table .ant-table-row"));
     const categoryReport = document.querySelector(".category-report");
     const categoryTable = categoryReport?.querySelector(".report-table-wrap");
@@ -1032,13 +1130,14 @@ async function collectMetrics(client, state, apiRequestCount) {
       modalWithinViewport: modalRect ? modalRect.left >= 0 && modalRect.right <= window.innerWidth : null,
       modalBounds: modalRect ? { left: modalRect.left, right: modalRect.right, width: modalRect.width } : null,
       reportCardCount: reportCards.length,
-      drilldownHeaderButtons: document.querySelectorAll(".reports-drill-actions button").length,
+      drilldownHeaderButtons: document.querySelectorAll(".report-header-back").length,
       reportPanelCount: reportPanels.length,
       headerControlsAligned: Boolean(headerPicker && headerButton &&
         headerPicker.right <= headerButton.left && headerButton.right <= window.innerWidth &&
         Math.abs(headerPicker.top + headerPicker.height / 2 - headerButton.top - headerButton.height / 2) <= 1),
       summaryBarCount: summaryBars.length,
       summaryMetricCount: summaryCells.length,
+      summaryMetricAmounts: summaryCells.map((cell) => cell.querySelector("dd").textContent.replace(/\\s+/g, " ").trim()),
       overflowingSummaryMetrics: summaryCells.filter((cell) => {
         const value = cell.querySelector("dd");
         return value.scrollWidth > value.clientWidth + 1;
@@ -1077,6 +1176,8 @@ async function collectMetrics(client, state, apiRequestCount) {
     fixedNow: state.fixedNow ?? fixtureExports.reportsVisualFixtureMeta.fixedNow,
     timezoneId,
     interaction: state.interaction ?? null,
+    expectedTooltip: state.expectedTooltip,
+    reportLayout,
     ...metrics,
     ...(overview ? { overview, overviewToggleFailures: [...(state.overviewToggleFailures ?? [])] } : {}),
   };
@@ -1122,6 +1223,11 @@ function collectOverviewFailures(state) {
     check(overview?.comparisonDatesFit && overview.comparisonDates === "Сравнение: 15 декабря 2026 – 14 января 2027",
       "the localized cross-year label is incorrect or does not fit");
     check(overview?.dates.join() === "2027-01-15,2027-02-14", "the comparison changed the selected range");
+    return failures;
+  }
+  if (state.expectedTooltip) {
+    check(overview.comparisonDatesFit && overview.comparisonDates.replace(/\s*–\s*/g, "–") === state.expectedTooltip,
+    "comparison tooltip showed the wrong period: " + overview.comparisonDates);
     return failures;
   }
   const isCustom = state.interaction === "custom-overview-period";
@@ -1174,7 +1280,7 @@ function collectOverviewFailures(state) {
   check(latest.get("mode") === "active" && latest.get("startDate") === start + "T00:00:00" && latest.get("endDate") === end + "T23:59:59",
     "the last activity request did not include both calendar-day boundaries");
   check(latest.get("linkedUserId") === (isLinked ? "2" : null), "activity request used the wrong workspace");
-  check(transactions.length === (isElapsed ? 3 : isCustom || isPrevious || isLinked || isComparison ? 2 : 1),
+  check(transactions.length === (isCustom || isPrevious || isLinked || isComparison ? 2 : 1),
     "unexpected repeat activity requests");
   if (isComparison) {
     const reference = queryAt(-1);
@@ -1185,7 +1291,7 @@ function collectOverviewFailures(state) {
       : isElapsed ? /^Compared with March 1\s*–\s*20, 2026$/ : "Compared with March 2026";
     check(overview.comparisonDatesFit && (typeof expectedComparisonDates === "string"
       ? overview.comparisonDates === expectedComparisonDates : expectedComparisonDates.test(overview.comparisonDates)),
-    "comparison dates are incorrect or outside their row: " + overview.comparisonDates);
+    "comparison tooltip dates are incorrect or the overlay overflows: " + overview.comparisonDates);
     const referenceOnly = state.scenario === "overview-reference-only";
     const expectedDeltas = isDense ? ["↑10,000.00 USD", "↓1,009,876,542,749.00 USD", "↑1,009,876,552,749.00 USD"]
       : referenceOnly ? ["↑2,894.00 USD", "↑1,981.50 USD", "↑912.50 USD"]
@@ -1211,6 +1317,28 @@ function collectOverviewFailures(state) {
 
 function collectAdditionalFailures(stateResults) {
   const failures = [];
+  for (const width of [1920, 1440, 1280, 1024, 768, 390, 360]) {
+    const pages = ["overview", "category-typography", "budget-typography", "history-typography"]
+      .map((name) => stateResults.find((state) => state.name === `${name}-${width}`)?.reportLayout);
+    if (pages.some((page) => !page)) {
+      failures.push(`${width}px: missing shared report layout measurements`);
+      continue;
+    }
+    const [overview, category] = pages;
+    for (const page of pages) {
+      if (Math.abs(page.left - overview.left) > 1 || Math.abs(page.width - overview.width) > 1
+          || Math.abs(page.left - page.headerLeft) > 1 || Math.abs(page.width - page.headerWidth) > 1
+          || Math.abs(page.backInset) > 1 || page.titleFont.join() !== overview.titleFont.join()
+          || page.summarySurface.join() !== overview.summarySurface.join()
+          || page.controlHeights.some((height) => height !== (width <= 768 ? 44 : 37))
+          || page.headerGap !== 20 || page.contentGap !== 20) {
+        failures.push(`${width}px: report width, typography, controls, or section spacing differs: ${JSON.stringify(page)}`);
+      }
+    }
+    if (width > 720 && Math.abs(overview.summaryTop - category.summaryTop) > 1) {
+      failures.push(`${width}px: Overview summary starts at ${overview.summaryTop}; Category starts at ${category.summaryTop}`);
+    }
+  }
   for (const state of stateResults) {
     if (isOverview(state)) {
       failures.push(...collectOverviewFailures(state));
@@ -1234,6 +1362,10 @@ function collectAdditionalFailures(stateResults) {
       }
     }
     if (state.scenario === "russian" && !state.russianLabelsVisible) failures.push(`${state.name}: Russian labels did not load`);
+    if (state.name === "budget-russian-360" && (state.summaryMetricAmounts[0] !== "3 200,00 USD"
+        || state.summaryMetricAmounts[6] !== "88,1 %")) {
+      failures.push(`${state.name}: budget summary amounts are not localized`);
+    }
     if (state.visibleBottomSummaryCount > 0) failures.push(`${state.name}: duplicate bottom summary is visible`);
     if (state.overflowingSummaryMetrics > 0) failures.push(`${state.name}: summary metrics overflow their cells`);
     if (state.reportCardHeights.some((height) => height >= 190)) failures.push(`${state.name}: report list card is not compact`);

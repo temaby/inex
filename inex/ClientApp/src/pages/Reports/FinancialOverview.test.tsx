@@ -162,6 +162,7 @@ const requestedTransactions = () => apiClientMock.mock.calls
     .filter(({ pathname }) => pathname === "/transactions/summary")
     .map(({ searchParams }) => searchParams);
 const compareLabel = "reports.overview.compare";
+const comparisonInfo = () => screen.getByRole("button", { name: "reports.overview.comparisonInfo" });
 const summaryRegion = () => within(screen.getByRole("region", { name: "reports.overview.summary" }));
 const expenseDistribution = () => within(screen.getByRole("region", { name: "dashboard.visual.expensesTitle" }));
 
@@ -266,7 +267,7 @@ describe("Financial Overview report", () => {
         expect(apiClientMock.get).not.toHaveBeenCalledWith(expect.stringContaining("/exchange/rates/"), expect.anything());
     });
 
-    it("keeps the comparison checkbox and report navigation in keyboard order when a reference is unavailable", async () => {
+    it("opens comparison information with the keyboard and dismisses it without changing comparison", async () => {
         const user = userEvent.setup();
         renderReports("/reports/overview?start=1970-02-01&end=1970-04-30");
         await screen.findByText("Salary");
@@ -275,7 +276,18 @@ describe("Financial Overview report", () => {
         compare.focus();
         await user.keyboard("[Space]");
         expect(compare).toBeChecked();
-        expect(screen.getByText("reports.overview.referenceRangeUnavailable")).toBeVisible();
+        await user.tab();
+        const info = comparisonInfo();
+        expect(info).toHaveFocus();
+        expect(await screen.findByRole("tooltip")).toHaveTextContent("reports.overview.referenceRangeUnavailable");
+        expect(info).toHaveAccessibleDescription("reports.overview.referenceRangeUnavailable");
+        await user.hover(info);
+        await user.unhover(info);
+        expect(screen.getByRole("tooltip")).toBeVisible();
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+        expect(info).toHaveFocus();
+        expect(compare).toBeChecked();
         await user.tab();
         expect(navigation).toHaveFocus();
         await user.keyboard("[Enter]");
@@ -455,9 +467,28 @@ describe("Financial Overview report", () => {
         expect(compare).not.toBeChecked();
         expect(await screen.findByText("Salary")).toBeVisible();
         expect(requestedTransactions()).toHaveLength(1);
+        const info = comparisonInfo();
+        expect(info).toHaveAccessibleDescription("reports.overview.comparisonHelp");
+        compare.focus();
+        await user.hover(info);
+        expect(await screen.findByRole("tooltip")).toHaveTextContent("reports.overview.comparisonHelp");
+        expect(compare).not.toBeChecked();
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+        expect(compare).toHaveFocus();
 
         await user.click(compare);
-        expect(screen.getByText(/^reports\.overview\.comparisonRange December 29\s*–\s*30, 2024$/)).toBeVisible();
+        expect(comparisonInfo()).toBe(info);
+        await user.click(info);
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(/^reports\.overview\.comparisonRange December 29\s*–\s*30, 2024$/);
+        expect(compare).toBeChecked();
+        expect(screen.getByLabelText("Test route")).toHaveTextContent("/reports/overview?start=2024-12-31&end=2025-01-01");
+        await user.click(info);
+        await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+        await user.click(info);
+        expect(await screen.findByRole("tooltip")).toBeVisible();
+        await user.click(screen.getByRole("heading", { name: "reports.overview.title" }));
+        await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
         expect(await summaryRegion().findByLabelText("reports.overview.decreasedBy: 24.75 USD")).toBeVisible();
         const expenseChange = summaryRegion().getByLabelText("reports.overview.decreasedBy: 50.00 USD");
         expect(expenseChange.closest("[data-tone]")).toHaveAttribute("data-tone", "income");
@@ -490,7 +521,7 @@ describe("Financial Overview report", () => {
         expect(requestedTransactions()).toHaveLength(2);
 
         await user.click(compare);
-        expect(screen.queryByText(/reports\.overview\.comparisonRange/)).not.toBeInTheDocument();
+        expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
         expect(screen.queryByText(/reports\.overview\.noCurrentCategorySpending/)).not.toBeInTheDocument();
         expect(expenses.queryByLabelText(/reports\.overview\.decreasedBy/)).not.toBeInTheDocument();
         await user.click(compare);
@@ -665,7 +696,8 @@ describe("Financial Overview report", () => {
         await user.click(screen.getByText("reports.overview.presets.previousMonth"));
         expect(compare).toBeChecked();
         const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
-        expect(screen.getByText(`reports.overview.comparisonRange ${month.format(prior.toDate())}`)).toBeVisible();
+        await user.hover(comparisonInfo());
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(`reports.overview.comparisonRange ${month.format(prior.toDate())}`);
         expect(await summaryRegion().findAllByLabelText("reports.overview.increasedBy: 40.00 USD")).toHaveLength(2);
         await act(async () => finishObsoleteReference?.(transactionsResponse([transaction(20, 9999)])));
         expect(summaryRegion().getAllByLabelText("reports.overview.increasedBy: 40.00 USD")).toHaveLength(2);

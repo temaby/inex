@@ -210,10 +210,6 @@
 }
 
 @media (max-width: 768px) {
-  .cash-flow-report.reports-workspace {
-    gap: var(--space-3);
-  }
-
   .cash-flow-chart.report-panel {
     padding: var(--space-2);
   }
@@ -270,7 +266,7 @@
 }
 
 @media print {
-  .cash-flow-actions > button,
+  .cash-flow-print-hidden,
   .cash-flow-chart__legend,
   .cash-flow-chart__scroll-hint,
   .cash-flow-chart__detail {
