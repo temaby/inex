@@ -1,7 +1,3 @@
-.category-report {
-  gap: var(--space-3);
-}
-
 .category-report__panel {
   padding: 0;
 }

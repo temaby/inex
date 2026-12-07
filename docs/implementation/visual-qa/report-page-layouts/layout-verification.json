@@ -1,0 +1,893 @@
+{
+  "generatedAt": "2026-12-07T17:42:30.324Z",
+  "dataMode": "fixture",
+  "viewportWidths": [
+    360,
+    390,
+    768,
+    1024,
+    1280,
+    1440,
+    1920
+  ],
+  "statesPassed": 94,
+  "checks": {
+    "hasFailures": false,
+    "failures": [],
+    "mobile390NoHorizontalOverflow": true,
+    "mobile360NoHorizontalOverflow": true,
+    "mobileBottomNavClear": true,
+    "fixtureModeAvoidedBackendApis": true
+  },
+  "beforeOverviewPrimaryTop": {
+    "overview-1440": 292.796875,
+    "overview-comparison-360": 551.75
+  },
+  "sharedReportGeometry": {
+    "overview-1920": {
+      "left": 232.5,
+      "width": 1440,
+      "headerLeft": 232.5,
+      "headerWidth": 1440,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37,
+        37,
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 253.796875
+    },
+    "overview-1440": {
+      "left": 40,
+      "width": 1345,
+      "headerLeft": 40,
+      "headerWidth": 1345,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37,
+        37,
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 253.796875
+    },
+    "overview-1280": {
+      "left": 40,
+      "width": 1185,
+      "headerLeft": 40,
+      "headerWidth": 1185,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37,
+        37,
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 253.796875
+    },
+    "overview-1024": {
+      "left": 40,
+      "width": 929,
+      "headerLeft": 40,
+      "headerWidth": 929,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37,
+        37,
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 187.796875,
+      "primaryTop": 296.59375
+    },
+    "overview-768": {
+      "left": 16,
+      "width": 721,
+      "headerLeft": 16,
+      "headerWidth": 721,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44,
+        44,
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 176.1875,
+      "primaryTop": 358.375
+    },
+    "overview-390": {
+      "left": 16,
+      "width": 343,
+      "headerLeft": 16,
+      "headerWidth": 343,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44,
+        44,
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 280.1875,
+      "primaryTop": 474.59375
+    },
+    "overview-360": {
+      "left": 16,
+      "width": 313,
+      "headerLeft": 16,
+      "headerWidth": 313,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44,
+        44,
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 280.1875,
+      "primaryTop": 470.28125
+    },
+    "category-typography-1920": {
+      "left": 232.5,
+      "width": 1440,
+      "headerLeft": 232.5,
+      "headerWidth": 1440,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 241.796875
+    },
+    "category-typography-1440": {
+      "left": 40,
+      "width": 1345,
+      "headerLeft": 40,
+      "headerWidth": 1345,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 241.796875
+    },
+    "category-typography-1280": {
+      "left": 40,
+      "width": 1185,
+      "headerLeft": 40,
+      "headerWidth": 1185,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 241.796875
+    },
+    "category-typography-1024": {
+      "left": 40,
+      "width": 929,
+      "headerLeft": 40,
+      "headerWidth": 929,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 187.796875,
+      "primaryTop": 284.59375
+    },
+    "category-typography-768": {
+      "left": 16,
+      "width": 721,
+      "headerLeft": 16,
+      "headerWidth": 721,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 176.1875,
+      "primaryTop": 318.375
+    },
+    "category-typography-390": {
+      "left": 16,
+      "width": 343,
+      "headerLeft": 16,
+      "headerWidth": 343,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 176.1875,
+      "primaryTop": 312.59375
+    },
+    "category-typography-360": {
+      "left": 16,
+      "width": 313,
+      "headerLeft": 16,
+      "headerWidth": 313,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 176.1875,
+      "primaryTop": 308.28125
+    },
+    "budget-typography-1920": {
+      "left": 232.5,
+      "width": 1440,
+      "headerLeft": 232.5,
+      "headerWidth": 1440,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 235.03125
+    },
+    "budget-typography-1440": {
+      "left": 40,
+      "width": 1345,
+      "headerLeft": 40,
+      "headerWidth": 1345,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 233.25
+    },
+    "budget-typography-1280": {
+      "left": 40,
+      "width": 1185,
+      "headerLeft": 40,
+      "headerWidth": 1185,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 230.25
+    },
+    "budget-typography-1024": {
+      "left": 40,
+      "width": 929,
+      "headerLeft": 40,
+      "headerWidth": 929,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 187.796875,
+      "primaryTop": 360.390625
+    },
+    "budget-typography-768": {
+      "left": 16,
+      "width": 721,
+      "headerLeft": 16,
+      "headerWidth": 721,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 176.1875,
+      "primaryTop": 439.5625
+    },
+    "budget-typography-390": {
+      "left": 16,
+      "width": 343,
+      "headerLeft": 16,
+      "headerWidth": 343,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 176.1875,
+      "primaryTop": 428
+    },
+    "budget-typography-360": {
+      "left": 16,
+      "width": 313,
+      "headerLeft": 16,
+      "headerWidth": 313,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 176.1875,
+      "primaryTop": 419.375
+    },
+    "history-typography-1920": {
+      "left": 232.5,
+      "width": 1440,
+      "headerLeft": 232.5,
+      "headerWidth": 1440,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 241.796875
+    },
+    "history-typography-1440": {
+      "left": 40,
+      "width": 1345,
+      "headerLeft": 40,
+      "headerWidth": 1345,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 241.796875
+    },
+    "history-typography-1280": {
+      "left": 40,
+      "width": 1185,
+      "headerLeft": 40,
+      "headerWidth": 1185,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 145,
+      "primaryTop": 241.796875
+    },
+    "history-typography-1024": {
+      "left": 40,
+      "width": 929,
+      "headerLeft": 40,
+      "headerWidth": 929,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "28px",
+        "600",
+        "30.8px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        37,
+        37
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 187.796875,
+      "primaryTop": 284.59375
+    },
+    "history-typography-768": {
+      "left": 16,
+      "width": 721,
+      "headerLeft": 16,
+      "headerWidth": 721,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 176.1875,
+      "primaryTop": 318.375
+    },
+    "history-typography-390": {
+      "left": 16,
+      "width": 343,
+      "headerLeft": 16,
+      "headerWidth": 343,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 176.1875,
+      "primaryTop": 312.59375
+    },
+    "history-typography-360": {
+      "left": 16,
+      "width": 313,
+      "headerLeft": 16,
+      "headerWidth": 313,
+      "backInset": 0,
+      "titleFont": [
+        "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "22px",
+        "600",
+        "24.2px"
+      ],
+      "summarySurface": [
+        "rgb(255, 255, 255)",
+        "rgb(229, 234, 241)",
+        "10px"
+      ],
+      "controlHeights": [
+        44,
+        44
+      ],
+      "headerGap": 20,
+      "contentGap": 20,
+      "summaryTop": 176.1875,
+      "primaryTop": 308.28125
+    }
+  },
+  "comparisonChecks": {
+    "overview-comparison-1920": {
+      "referenceTooltip": "Compared with March 2026",
+      "summaryTop": 145,
+      "primaryTop": 253.796875,
+      "failures": []
+    },
+    "overview-comparison-1440": {
+      "referenceTooltip": "Compared with March 2026",
+      "summaryTop": 145,
+      "primaryTop": 253.796875,
+      "failures": []
+    },
+    "overview-comparison-1280": {
+      "referenceTooltip": "Сравнение: март 2026",
+      "summaryTop": 145,
+      "primaryTop": 253.796875,
+      "failures": []
+    },
+    "overview-comparison-1024": {
+      "referenceTooltip": "Compared with March 2026",
+      "summaryTop": 187.796875,
+      "primaryTop": 296.59375,
+      "failures": []
+    },
+    "overview-comparison-768": {
+      "referenceTooltip": "Compared with March 2026",
+      "summaryTop": 176.1875,
+      "primaryTop": 358.375,
+      "failures": []
+    },
+    "overview-comparison-390": {
+      "referenceTooltip": "Compared with March 2026",
+      "summaryTop": 280.1875,
+      "primaryTop": 474.59375,
+      "failures": []
+    },
+    "overview-comparison-360": {
+      "referenceTooltip": "Сравнение: март 2026",
+      "summaryTop": 280.1875,
+      "primaryTop": 470.28125,
+      "failures": []
+    },
+    "overview-boundary-769": {
+      "referenceTooltip": "Сравнение: март 2026",
+      "summaryTop": 277.796875,
+      "primaryTop": 386.5,
+      "failures": []
+    },
+    "overview-boundary-721": {
+      "referenceTooltip": "Сравнение: март 2026",
+      "summaryTop": 280.1875,
+      "primaryTop": 462.375,
+      "failures": []
+    },
+    "overview-dense-1280": {
+      "referenceTooltip": "Compared with March 2026",
+      "summaryTop": 145,
+      "primaryTop": 253.796875,
+      "failures": []
+    },
+    "overview-dense-390": {
+      "referenceTooltip": "Compared with March 2026",
+      "summaryTop": 280.1875,
+      "primaryTop": 474.59375,
+      "failures": []
+    },
+    "overview-dense-360": {
+      "referenceTooltip": "Compared with March 2026",
+      "summaryTop": 280.1875,
+      "primaryTop": 470.28125,
+      "failures": []
+    },
+    "overview-comparison-long-russian-360": {
+      "referenceTooltip": "Сравнение: 15 декабря 2026 – 14 января 2027",
+      "summaryTop": 280.1875,
+      "primaryTop": 470.28125,
+      "failures": []
+    },
+    "overview-comparison-previous-month-390": {
+      "referenceTooltip": "Compared with February 2026",
+      "summaryTop": 280.1875,
+      "primaryTop": 474.59375,
+      "failures": []
+    },
+    "overview-comparison-custom-period-390": {
+      "referenceTooltip": "Compared with April 9 – 14, 2026",
+      "summaryTop": 280.1875,
+      "primaryTop": 474.59375,
+      "failures": []
+    },
+    "overview-comparison-disclosures-390": {
+      "referenceTooltip": "Compared with March 2026",
+      "summaryTop": 280.1875,
+      "primaryTop": 474.59375,
+      "failures": []
+    },
+    "overview-comparison-elapsed-390": {
+      "referenceTooltip": "Compared with March 1 – 20, 2026",
+      "summaryTop": 280.1875,
+      "primaryTop": 474.59375,
+      "failures": []
+    },
+    "overview-transfer-accounting-1440": {
+      "referenceTooltip": "Compared with March 2026",
+      "summaryTop": 145,
+      "primaryTop": 253.796875,
+      "failures": []
+    },
+    "overview-transfer-accounting-360": {
+      "referenceTooltip": "Сравнение: март 2026",
+      "summaryTop": 280.1875,
+      "primaryTop": 470.28125,
+      "failures": []
+    }
+  }
+}

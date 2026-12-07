@@ -12,7 +12,7 @@ import { buildTransactionFilterSearch } from "../Transactions/transaction-filter
 import CashFlowChart from "./CashFlowChart";
 import type { CashFlowSeries } from "./CashFlowChart";
 import ReportAccessibleSummary from "./ReportAccessibleSummary";
-import ReportSummaryMetrics from "./ReportSummaryMetrics";
+import ReportSummaryMetrics, { ReportSummaryAmount } from "./ReportSummaryMetrics";
 import "./cash-flow.css";
 
 const ReportMonthlyHistory = () => {
@@ -107,7 +107,7 @@ const ReportMonthlyHistory = () => {
       key,
       label,
       tone,
-      value: <>{amount} <small>{currency}</small></>,
+      value: <ReportSummaryAmount amount={amount} currency={currency} />,
       amountWidth: amount.length * 0.62,
       highlight: key === "savings",
     };

@@ -3,7 +3,7 @@ import { Alert, Spin, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useOutletContext } from "react-router-dom";
-import { BudgetProgress, Num } from "../../components/primitives";
+import { BudgetProgress, Num, type MoneyKind } from "../../components/primitives";
 import { BudgetComparisonDTO } from "../../model/Report/BudgetReport";
 import { useGetBudgetReportQuery } from "../../store/budgetReport/budgetReport-api";
 import { budgetReportActions } from "../../store/budgetReport/budgetReport-slice";
@@ -14,7 +14,8 @@ import ReportSummaryMetrics from "./ReportSummaryMetrics";
 import "./reports.css";
 
 const ReportBudgetSpending: React.FC = () => {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
+    const locale = i18n.resolvedLanguage ?? i18n.language;
     const dispatch = useAppDispatch();
     const navigate = useNavigate();
     const { reportMonth } = useOutletContext<ReportsHubContext>();
@@ -111,6 +112,12 @@ const ReportBudgetSpending: React.FC = () => {
         value: <Num value={item.remainingAmount} currency={currency} kind={item.remainingAmount >= 0 ? "income" : "expense"} />,
         detail: `${t("reports.spent")}: ${item.spentAmount.toFixed(2)} ${currency} | ${t("reports.budget")}: ${item.budgetedAmount.toFixed(2)} ${currency}`,
     }));
+    const summaryMoney = (value: number, kind: MoneyKind) => (
+        <Num value={value} kind={kind} currency={currency} currencySize="sm" fractionDigits="currency" locale={locale} wrap />
+    );
+    const usedBudget = new Intl.NumberFormat(locale, {
+        style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1,
+    }).format(totalPercent / 100);
 
     return (
         <div className="reports-workspace">
@@ -119,66 +126,68 @@ const ReportBudgetSpending: React.FC = () => {
             )}
 
             <Spin spinning={isLoading}>
-                <section className="report-summary" aria-label={t("reports.summaryTitle")}>
-                    <ReportSummaryMetrics metrics={[
-                        { label: t("reports.totalIncome"), value: <Num currencySize="sm" value={realIncome} currency={currency} kind="income" /> },
-                        { label: t("reports.totalExpense"), value: <Num currencySize="sm" value={realOutcome} currency={currency} kind="expense" /> },
-                        { label: t("reports.unbudgeted"), value: <Num currencySize="sm" value={unbudgetedSpending} currency={currency} kind={unbudgetedSpending > 0 ? "warn" : "neutral"} /> },
-                        { label: t("reports.savings"), value: <Num currencySize="sm" value={balance} currency={currency} kind={balance >= 0 ? "income" : "expense"} /> },
-                        { label: t("reports.totalBudget"), value: <Num currencySize="sm" value={totalBudget} currency={currency} kind="neutral" /> },
-                        { label: t("reports.budgetSpent"), value: <Num currencySize="sm" value={totalSpent} currency={currency} kind="expense" /> },
-                        { label: t("reports.used"), value: `${totalPercent.toFixed(1)}%` },
-                        { label: t("reports.budgetRemaining"), value: <Num currencySize="sm" value={totalRemaining} currency={currency} kind={totalRemaining >= 0 ? "income" : "expense"} /> },
-                    ]} />
-                </section>
+                <div className="reports-workspace">
+                    <section className="report-summary" aria-label={t("reports.summaryTitle")}>
+                        <ReportSummaryMetrics metrics={[
+                            { label: t("reports.totalIncome"), value: summaryMoney(realIncome, "income") },
+                            { label: t("reports.totalExpense"), value: summaryMoney(realOutcome, "expense") },
+                            { label: t("reports.unbudgeted"), value: summaryMoney(unbudgetedSpending, unbudgetedSpending > 0 ? "warn" : "neutral") },
+                            { label: t("reports.savings"), value: summaryMoney(balance, balance >= 0 ? "income" : "expense") },
+                            { label: t("reports.totalBudget"), value: summaryMoney(totalBudget, "neutral") },
+                            { label: t("reports.budgetSpent"), value: summaryMoney(totalSpent, "expense") },
+                            { label: t("reports.used"), value: usedBudget },
+                            { label: t("reports.budgetRemaining"), value: summaryMoney(totalRemaining, totalRemaining >= 0 ? "income" : "expense") },
+                        ]} />
+                    </section>
 
-                <section className="report-panel">
-                    <div className="report-mobile-list" aria-label={t("reports.budgetSummaryTitle")}>
-                        {items.map((item) => (
-                            <article className="report-mobile-list__item" key={item.categoryName}>
-                                <div className="report-mobile-list__head">
-                                    <button type="button" className="reports-link-button" onClick={() => openBudgetTransactions(item)}>
-                                        {item.categoryName}
-                                    </button>
-                                    <Num
-                                        value={item.remainingAmount}
-                                        currency={currency}
-                                        kind={item.remainingAmount >= 0 ? "income" : "expense"}
+                    <section className="report-panel">
+                        <div className="report-mobile-list" aria-label={t("reports.budgetSummaryTitle")}>
+                            {items.map((item) => (
+                                <article className="report-mobile-list__item" key={item.categoryName}>
+                                    <div className="report-mobile-list__head">
+                                        <button type="button" className="reports-link-button" onClick={() => openBudgetTransactions(item)}>
+                                            {item.categoryName}
+                                        </button>
+                                        <Num
+                                            value={item.remainingAmount}
+                                            currency={currency}
+                                            kind={item.remainingAmount >= 0 ? "income" : "expense"}
+                                        />
+                                    </div>
+                                    <BudgetProgress
+                                        value={item.spentAmount}
+                                        max={item.budgetedAmount}
+                                        showLabel
+                                        overBudgetLabel={t("reports.overBudget")}
                                     />
-                                </div>
-                                <BudgetProgress
-                                    value={item.spentAmount}
-                                    max={item.budgetedAmount}
-                                    showLabel
-                                    overBudgetLabel={t("reports.overBudget")}
-                                />
-                                <dl className="report-mobile-list__metrics">
-                                    <div>
-                                        <dt>{t("reports.budget")}</dt>
-                                        <dd><Num value={item.budgetedAmount} currency={currency} kind="neutral" /></dd>
-                                    </div>
-                                    <div>
-                                        <dt>{t("reports.spent")}</dt>
-                                        <dd><Num value={item.spentAmount} currency={currency} kind="expense" /></dd>
-                                    </div>
-                                    <div>
-                                        <dt>{t("reports.used")}</dt>
-                                        <dd>{item.percentageUsed.toFixed(1)}%</dd>
-                                    </div>
-                                </dl>
-                            </article>
-                        ))}
-                    </div>
-                    <div className="report-table-wrap report-table-wrap--desktop">
-                        <Table
-                            className="report-table"
-                            dataSource={items}
-                            columns={columns}
-                            rowKey="categoryName"
-                            pagination={false}
-                        />
-                    </div>
-                </section>
+                                    <dl className="report-mobile-list__metrics">
+                                        <div>
+                                            <dt>{t("reports.budget")}</dt>
+                                            <dd><Num value={item.budgetedAmount} currency={currency} kind="neutral" /></dd>
+                                        </div>
+                                        <div>
+                                            <dt>{t("reports.spent")}</dt>
+                                            <dd><Num value={item.spentAmount} currency={currency} kind="expense" /></dd>
+                                        </div>
+                                        <div>
+                                            <dt>{t("reports.used")}</dt>
+                                            <dd>{item.percentageUsed.toFixed(1)}%</dd>
+                                        </div>
+                                    </dl>
+                                </article>
+                            ))}
+                        </div>
+                        <div className="report-table-wrap report-table-wrap--desktop">
+                            <Table
+                                className="report-table"
+                                dataSource={items}
+                                columns={columns}
+                                rowKey="categoryName"
+                                pagination={false}
+                            />
+                        </div>
+                    </section>
+                </div>
             </Spin>
 
             {summaryRows.length > 0 && (

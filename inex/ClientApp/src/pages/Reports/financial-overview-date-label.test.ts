@@ -33,6 +33,14 @@ describe("formatOverviewComparisonRange", () => {
             .toBe("2025");
     });
 
+    it.each([
+        ["2026-11-01", "2026-11-03", "November 1–3, 2026"],
+        ["2025-12-15", "2026-01-14", "December 15, 2025–January 14, 2026"],
+    ])("keeps English date boundaries for %s through %s", (start, end, expected) => {
+        const label = formatOverviewComparisonRange([dayjs(start), dayjs(end)], "en", formatYear.en);
+        expect(label.replace(/\s*–\s*/g, "–")).toBe(expected);
+    });
+
     it("uses calendar dates regardless of the endpoints' time of day", () => {
         expect(formatOverviewComparisonRange([
             dayjs("2024-02-29").startOf("day"), dayjs("2024-02-29").endOf("day"),

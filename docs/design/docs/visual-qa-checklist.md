@@ -393,3 +393,19 @@ All 76 Reports browser fixtures passed. The Financial Overview checks measure th
 - 1440px desktop with [comparison off](../../implementation/visual-qa/financial-overview-toggle/overview-1440.png) and [comparison on](../../implementation/visual-qa/financial-overview-toggle/overview-comparison-1440.png).
 - 390px mobile with [comparison off](../../implementation/visual-qa/financial-overview-toggle/overview-390.png) and [comparison on](../../implementation/visual-qa/financial-overview-toggle/overview-comparison-390.png).
 - [Large comparison values and expanded Other at 360px](../../implementation/visual-qa/financial-overview-toggle/overview-dense-360.png) and [previous-period-only rows at 390px](../../implementation/visual-qa/financial-overview-toggle/overview-comparison-disclosures-390.png).
+
+## 2026-12-07 - Shared report page layout
+
+The Chromium fixture suite measures the four report headers and primary summaries at 360, 390, 768, 1024, 1280, 1440, and 1920px. All four use the analytics frame and a 20px gap above and below the summary. At phone widths, Overview's date controls stack when their group needs more room. Russian fixture checks at 721 and 769px exercise the two sides of the shell's padding transition. [Layout measurements](../../implementation/visual-qa/report-page-layouts/layout-verification.json)
+
+The comparison tooltip shows the existing reference period in English and Russian. The checks cover repeated toggles, keyboard focus and Escape, hover, touch activation and dismissal, long cross-year dates, and large monetary changes. A compact detail area within each Overview metric keeps chart positions steady while the visible deltas update.
+
+| Report | Before | After |
+| --- | --- | --- |
+| Financial Overview, 1440px | [Screenshot](../../implementation/visual-qa/report-page-layouts/before-overview-1440.png) | [Screenshot](../../implementation/visual-qa/report-page-layouts/after-overview-1440.png) |
+| Category Report, 1440px | [Screenshot](../../implementation/visual-qa/report-page-layouts/before-category-typography-1440.png) | [Screenshot](../../implementation/visual-qa/report-page-layouts/after-category-typography-1440.png) |
+| Budget Control, 1440px | [Screenshot](../../implementation/visual-qa/report-page-layouts/before-budget-typography-1440.png) | [Screenshot](../../implementation/visual-qa/report-page-layouts/after-budget-typography-1440.png) |
+| Cash Flow, 1440px | [Screenshot](../../implementation/visual-qa/report-page-layouts/before-history-typography-1440.png) | [Screenshot](../../implementation/visual-qa/report-page-layouts/after-history-typography-1440.png) |
+| Financial Overview comparison in Russian, 360px | [Screenshot](../../implementation/visual-qa/report-page-layouts/before-overview-comparison-360.png) | [Screenshot](../../implementation/visual-qa/report-page-layouts/after-overview-comparison-360.png) |
+
+Run `npm run visual-qa:reports` to reproduce the fixture checks. [Comparison off at 360px](../../implementation/visual-qa/report-page-layouts/after-overview-360.png) · [Cross-year tooltip at 360px](../../implementation/visual-qa/report-page-layouts/after-overview-cross-year-360.png)
