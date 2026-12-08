@@ -6,9 +6,13 @@ export function getDistributionCategoryKeys(slices: DashboardCategorySlice[]): s
         ? `${key}:${members.map((member) => member.key).sort().join(",")}` : key).sort().join("|");
 }
 
-export interface CategoryDistributionProps {
+export interface ReadOnlyCategoryDistribution {
+    total: number | null;
+    legendLimit?: number;
+}
+
+interface CategoryDistributionBaseProps {
     baseCurrency: string;
-    categoryMode: DashboardCategoryMode;
     slices: DashboardCategorySlice[];
     parentName?: string;
     autoExpanded?: boolean;
@@ -17,8 +21,6 @@ export interface CategoryDistributionProps {
     error: boolean;
     missingRates: string[];
     unavailable: (currencies: string[]) => ReactNode;
-    onReturnToParents: () => void;
-    onSelectCategory: (slice: DashboardCategorySlice) => void;
     period?: {
         total: number;
         totalLabel: string;
@@ -29,3 +31,18 @@ export interface CategoryDistributionProps {
         };
     };
 }
+
+export type CategoryDistributionProps = CategoryDistributionBaseProps & (
+    | {
+        readOnly?: never;
+        categoryMode: DashboardCategoryMode;
+        onReturnToParents: () => void;
+        onSelectCategory: (slice: DashboardCategorySlice) => void;
+    }
+    | {
+        readOnly: ReadOnlyCategoryDistribution;
+        categoryMode?: never;
+        onReturnToParents?: never;
+        onSelectCategory?: never;
+    }
+);

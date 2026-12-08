@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import "./report-summary.css";
 
 interface SummaryMetric {
     key?: string;

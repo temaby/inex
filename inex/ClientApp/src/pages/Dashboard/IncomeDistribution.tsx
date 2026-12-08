@@ -9,13 +9,14 @@ import { InExButton, Num } from "../../components/primitives";
 import { getDistributionCategoryKeys, type CategoryDistributionProps } from "./category-distribution";
 import { rankDashboardCategorySlices, type DashboardCategorySlice } from "./dashboard-utils";
 import { dashboardFractionDigits } from "./dashboard-money";
+import ReadOnlyDistributionLegend from "./ReadOnlyDistributionLegend";
 import "./visual-dashboard.css";
 
 const INCOME_COLORS = ["#319b88", "#69b6c7", "#7099ca", "#8bbda1", "#b1c8ce"];
 
 export const IncomeDistribution = ({
     baseCurrency, categoryMode, slices: incomeSlices, parentName, autoExpanded, scopeKey, pending, error,
-    missingRates, unavailable, onReturnToParents, onSelectCategory, canDrill, period, variant = "donut",
+    missingRates, unavailable, onReturnToParents, onSelectCategory, canDrill, period, readOnly, variant = "donut",
 }: CategoryDistributionProps & {
     canDrill?: (slice: DashboardCategorySlice) => boolean;
     variant?: "donut" | "compact";
@@ -31,10 +32,10 @@ export const IncomeDistribution = ({
     const heading = useRef<HTMLHeadingElement>(null);
     const legend = useRef<HTMLOListElement>(null);
     const lastParentKey = useRef<string | null>(null);
-    const slices = useMemo(() => rankDashboardCategorySlices(
+    const slices = useMemo(() => readOnly ? incomeSlices : rankDashboardCategorySlices(
         incomeSlices.flatMap((slice) => slice.isOther ? slice.members ?? [] : [slice]),
         t("dashboard.categories.other"), 4,
-    ), [incomeSlices, t]);
+    ), [incomeSlices, readOnly, t]);
     const categoryKeys = period ? getDistributionCategoryKeys(slices) : incomeSlices;
     const inspectedKey = hoveredCategory ?? focusedCategory;
     const highlightedSlice = slices.find((slice) => slice.key === inspectedKey
@@ -45,9 +46,11 @@ export const IncomeDistribution = ({
     const inspectedIncome = hasDonut ? highlightedSlice?.key === inspectedKey ? highlightedSlice
         : highlightedSlice?.members?.find((member) => member.key === inspectedKey) : undefined;
     const total = slices.reduce((sum, slice) => sum + slice.amount, 0);
-    const periodTotal = period?.total ?? total;
+    const periodTotal = period?.total ?? readOnly?.total ?? total;
     const chartShare = periodTotal > 0 ? Math.min(1, total / periodTotal) : 1;
     const locale = i18n.language;
+    const color = (index: number) => slices[index].color ?? INCOME_COLORS[index % INCOME_COLORS.length];
+    const StackSegment = readOnly ? "span" : "button";
     const percentFormatter = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
     const percentage = (amount: number) => {
         const share = periodTotal > 0 ? amount / periodTotal : 0;
@@ -69,7 +72,7 @@ export const IncomeDistribution = ({
     }, [parentName, autoExpanded]);
 
     const returnToParents = () => {
-        onReturnToParents();
+        onReturnToParents?.();
         window.requestAnimationFrame(() => {
             const buttons = legend.current?.querySelectorAll<HTMLButtonElement>("[data-income-key]");
             (Array.from(buttons ?? []).find((button) => button.dataset.incomeKey === lastParentKey.current)
@@ -82,7 +85,7 @@ export const IncomeDistribution = ({
             return;
         }
         if (!parentName && categoryMode === "parent") lastParentKey.current = returnFocusKey;
-        onSelectCategory(slice);
+        onSelectCategory?.(slice);
     };
     const showDrillHint = (slice: DashboardCategorySlice) => !parentName && categoryMode === "parent" && canDrill?.(slice);
     const totalLabel = parentName && !autoExpanded
@@ -116,7 +119,7 @@ export const IncomeDistribution = ({
             <Spin spinning={pending} tip={t("dashboard.categories.loading")}>
                 {error ? <div className="visual-dashboard-state" role="alert">{t("dashboard.categories.error")}</div>
                     : pending ? <div className="visual-dashboard-state" />
-                        : missingRates.length > 0 ? unavailable(missingRates)
+                        : missingRates.length > 0 || readOnly?.total === null ? unavailable(missingRates)
                             : slices.length === 0 ? (
                                 <div className="visual-dashboard-income__empty" role="status">
                                     <ArrowUp aria-hidden="true" size={22} /><p>{period?.emptyLabel ?? t("dashboard.visual.incomeEmpty")}</p>
@@ -126,14 +129,14 @@ export const IncomeDistribution = ({
                                     {compact && Number.isFinite(periodTotal) && periodTotal > 0 && (
                                         <div className="visual-dashboard-income__stack" data-qa="visual-income-stack" aria-hidden="true">
                                             {slices.map((slice, index) => (
-                                                <button key={slice.key} type="button" tabIndex={-1}
+                                                <StackSegment key={slice.key} {...(!readOnly && { type: "button", tabIndex: -1 })}
                                                     onMouseDown={(event) => event.preventDefault()}
                                                     onMouseEnter={() => setHoveredCategory(slice.key)}
                                                     onMouseLeave={() => setHoveredCategory(null)}
-                                                    onClick={() => select(slice)}
+                                                    onClick={readOnly ? undefined : () => select(slice)}
                                                     style={{
                                                         width: (slice.amount / periodTotal) * 100 + "%",
-                                                        background: INCOME_COLORS[index],
+                                                        background: color(index),
                                                         opacity: highlighted && highlighted !== slice.key ? 0.3 : 1,
                                                     }} />
                                             ))}
@@ -166,7 +169,9 @@ export const IncomeDistribution = ({
                                             </div>
                                         </div>
                                     )}
-                                    <ol aria-label={t("dashboard.categories.incomeSummary")} className="visual-dashboard-legend visual-dashboard-income__legend" ref={legend}>
+                                    {readOnly ? <ReadOnlyDistributionLegend label={t("dashboard.categories.incomeSummary")}
+                                        slices={slices} currency={baseCurrency} percentage={percentage} color={color} />
+                                    : <ol aria-label={t("dashboard.categories.incomeSummary")} className="visual-dashboard-legend visual-dashboard-income__legend" ref={legend}>
                                         {slices.map((slice, index) => (
                                             <li key={slice.key}>
                                                 <button type="button" data-income-key={slice.key}
@@ -202,7 +207,7 @@ export const IncomeDistribution = ({
                                                 ) : null}
                                             </li>
                                         ))}
-                                    </ol>
+                                    </ol>}
                                 </div>
                             )}
             </Spin>
