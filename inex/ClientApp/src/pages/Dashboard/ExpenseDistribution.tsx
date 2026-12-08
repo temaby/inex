@@ -6,20 +6,24 @@ import { useTranslation } from "react-i18next";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 
 import { InExButton, Num, SegmentedControl } from "../../components/primitives";
-import { getDistributionCategoryKeys, type CategoryDistributionProps } from "./category-distribution";
+import { getDistributionCategoryKeys, type CategoryDistributionProps, type ReadOnlyCategoryDistribution } from "./category-distribution";
 import type { DashboardCategoryMode, DashboardCategorySlice } from "./dashboard-utils";
 import { dashboardFractionDigits } from "./dashboard-money";
+import ReadOnlyDistributionLegend from "./ReadOnlyDistributionLegend";
 import "./visual-dashboard.css";
 
 const EXPENSE_CATEGORY_COLORS = ["#d87366", "#e8a15b", "#9c89ca", "#739fc6", "#d9ac50", "#ce81a0", "#bd79a0", "#8b82bb", "#b98c73"];
 
+type ExpenseDistributionProps = CategoryDistributionProps & (
+    | { readOnly?: never; categoryModeLabel?: string; onCategoryModeChange: (mode: DashboardCategoryMode) => void }
+    | { readOnly: ReadOnlyCategoryDistribution; categoryModeLabel?: never; onCategoryModeChange?: never }
+);
+
 export const ExpenseDistribution = ({
     baseCurrency, categoryMode, slices, parentName, autoExpanded, scopeKey, pending, error,
     missingRates, unavailable, categoryModeLabel, onCategoryModeChange, onReturnToParents, onSelectCategory, period,
-}: CategoryDistributionProps & {
-    categoryModeLabel?: string;
-    onCategoryModeChange: (mode: DashboardCategoryMode) => void;
-}) => {
+    readOnly,
+}: ExpenseDistributionProps) => {
     const { t, i18n } = useTranslation();
     const titleId = useId();
     const comparison = period?.comparison;
@@ -38,14 +42,17 @@ export const ExpenseDistribution = ({
     const expenseHeading = useRef<HTMLHeadingElement>(null);
     const lastParentKey = useRef<string | null>(null);
     const legendRef = useRef<HTMLOListElement>(null);
-    const totalExpense = slices.reduce((sum, slice) => sum + slice.amount, 0);
+    const sliceTotal = slices.reduce((sum, slice) => sum + slice.amount, 0);
+    const totalExpense = readOnly?.total ?? sliceTotal;
     const periodTotal = period?.total ?? totalExpense;
-    const chartShare = periodTotal > 0 ? Math.min(1, totalExpense / periodTotal) : 1;
+    const chartShare = periodTotal > 0 ? Math.min(1, sliceTotal / periodTotal) : 1;
+    const color = (index: number) => slices[index].color ?? EXPENSE_CATEGORY_COLORS[index % EXPENSE_CATEGORY_COLORS.length];
     const locale = i18n.language;
-    const percentFormatter = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: period ? 1 : 0 });
+    const preciseShare = Boolean(period || readOnly);
+    const percentFormatter = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: preciseShare ? 1 : 0 });
     const percentage = (amount: number) => {
         const share = periodTotal > 0 ? amount / periodTotal : 0;
-        return period && share > 0 && share < 0.001
+        return preciseShare && share > 0 && share < 0.001
             ? t("dashboard.visual.smallShare", { percentage: percentFormatter.format(0.001) })
             : percentFormatter.format(share);
     };
@@ -66,7 +73,7 @@ export const ExpenseDistribution = ({
     }, [parentName, autoExpanded]);
 
     const returnToParents = () => {
-        onReturnToParents();
+        onReturnToParents?.();
         window.requestAnimationFrame(() => {
             const buttons = legendRef.current?.querySelectorAll<HTMLButtonElement>("[data-category-key]");
             (Array.from(buttons ?? []).find((button) => button.dataset.categoryKey === lastParentKey.current)
@@ -80,7 +87,7 @@ export const ExpenseDistribution = ({
             return;
         }
         if (!parentName && categoryMode === "parent") lastParentKey.current = returnFocusKey;
-        onSelectCategory(slice);
+        onSelectCategory?.(slice);
     };
 
     return (
@@ -101,7 +108,7 @@ export const ExpenseDistribution = ({
                     {parentName && !autoExpanded ? <p data-qa="visual-expense-context">{parentName}</p> : null}
                 </div>
             </div>
-            <div className="visual-dashboard-category-controls">
+            {categoryMode && onCategoryModeChange && <div className="visual-dashboard-category-controls">
                 <SegmentedControl
                     label={<span className="visual-dashboard-sr-only">{categoryModeLabel ?? t("dashboard.visual.categoryView")}</span>}
                     onChange={(value) => onCategoryModeChange(value === "child" ? "child" : "parent")}
@@ -117,13 +124,13 @@ export const ExpenseDistribution = ({
                         {t("dashboard.visual.allCategories")}
                     </InExButton>
                 ) : null}
-            </div>
+            </div>}
             <Spin spinning={pending} tip={t("dashboard.categories.loading")}>
                 {error ? (
                     <div className="visual-dashboard-state" role="alert">{t("dashboard.categories.error")}</div>
                 ) : pending ? (
                     <div className="visual-dashboard-state visual-dashboard-state--loading" />
-                ) : missingRates.length > 0 ? unavailable(missingRates) : slices.length === 0 ? (
+                ) : missingRates.length > 0 || readOnly?.total === null ? unavailable(missingRates) : slices.length === 0 ? (
                     <div className="visual-dashboard-empty" role="status">
                         <div className="visual-dashboard-empty__ring" aria-hidden="true"><ArrowDown size={28} /></div>
                         <p>{period?.emptyLabel ?? t("dashboard.visual.expenseEmpty")}</p>
@@ -140,22 +147,22 @@ export const ExpenseDistribution = ({
                                             innerRadius="72%"
                                             isAnimationActive={false}
                                             nameKey="label"
-                                            onClick={(_, index) => selectExpense(slices[index])}
+                                            onClick={readOnly ? undefined : (_, index) => selectExpense(slices[index])}
                                             onMouseEnter={(_, index) => setHoveredCategory(slices[index].key)}
                                             onMouseLeave={() => setHoveredCategory(null)}
                                             outerRadius="94%"
-                                            paddingAngle={!period && slices.length > 1 ? 2 : 0}
+                                            paddingAngle={!preciseShare && slices.length > 1 ? 2 : 0}
                                             startAngle={90}
                                             endAngle={90 - 360 * chartShare}
                                             stroke="var(--bg-surface)"
-                                            strokeWidth={2}
+                                            strokeWidth={readOnly ? 0 : 2}
                                         >
                                             {slices.map((slice, index) => (
                                                 <Cell
-                                                    fill={EXPENSE_CATEGORY_COLORS[index % EXPENSE_CATEGORY_COLORS.length]}
+                                                    fill={color(index)}
                                                     fillOpacity={highlightedCategory && highlightedCategory !== slice.key ? 0.3 : 1}
                                                     key={slice.key}
-                                                    style={{ cursor: "pointer", transition: "fill-opacity 160ms ease" }}
+                                                    style={{ cursor: readOnly ? undefined : "pointer", transition: "fill-opacity 160ms ease" }}
                                                 />
                                             ))}
                                         </Pie>
@@ -163,14 +170,19 @@ export const ExpenseDistribution = ({
                                 </ResponsiveContainer>
                             </div>
                             <div className="visual-dashboard-donut__center visual-dashboard-expense-center" data-qa="visual-expense-center">
-                                <span className="visual-dashboard-expense-center__label">{inspectedExpense?.label ?? totalLabel}</span>
-                                <Num dataQa="visual-expense-total" currency={baseCurrency} currencySize="sm" fractionDigits={period ? "currency" : inspectedExpense ? 2 : dashboardFractionDigits(totalExpense)} kind="neutral" locale={locale} value={inspectedExpense?.amount ?? totalExpense} />
+                                <span className="visual-dashboard-expense-center__label">
+                                    {inspectedExpense?.label ?? totalLabel}
+                                    {inspectedExpense?.participant && <small className="visual-dashboard-legend__participant"> · {inspectedExpense.participant}</small>}
+                                </span>
+                                <Num dataQa="visual-expense-total" currency={baseCurrency} currencySize="sm" fractionDigits={period ? "currency" : readOnly || inspectedExpense ? 2 : dashboardFractionDigits(totalExpense)} kind="neutral" locale={locale} value={inspectedExpense?.amount ?? totalExpense} />
                                 <span className="visual-dashboard-expense-center__share" data-qa="visual-expense-share" aria-hidden={!inspectedExpense}>
                                     {inspectedExpense ? t("dashboard.visual.expenseShare", { percentage: percentage(inspectedExpense.amount) }) : "\u00a0"}
                                 </span>
                             </div>
                         </div>
-                        <ol aria-label={t("dashboard.categories.expenseSummary")} className="visual-dashboard-legend" ref={legendRef}>
+                        {readOnly ? <ReadOnlyDistributionLegend key={scopeKey} label={t("dashboard.categories.expenseSummary")}
+                            slices={slices} limit={readOnly.legendLimit} currency={baseCurrency} percentage={percentage} color={color} />
+                        : <ol aria-label={t("dashboard.categories.expenseSummary")} className="visual-dashboard-legend" ref={legendRef}>
                             {slices.map((slice, index) => (
                                 <li key={slice.key}>
                                     <button
@@ -223,7 +235,7 @@ export const ExpenseDistribution = ({
                                     ) : null}
                                 </li>
                             ))}
-                        </ol>
+                        </ol>}
                     </div>
                 )}
             </Spin>

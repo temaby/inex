@@ -1,31 +1,96 @@
-import * as React from "react";
-import { useEffect } from "react";
-import { Alert, DatePicker, Spin } from "antd";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { DatePicker, Popover, Spin } from "antd";
 import dayjs from "dayjs";
+import { ChevronLeft, ChevronRight, CircleHelp, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import BasicPage from "../../layouts/BasicPage";
 import { InExButton, Num } from "../../components/primitives";
-import type { FamilyCategory, FamilyTotals } from "../../model/Report/FamilyStatistics";
+import type { FamilyCategory, FamilyStatistics, FamilyTotals } from "../../model/Report/FamilyStatistics";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import { useGetFamilyStatisticsQuery } from "../../store/report/report-api";
 import { linkedAccountActions } from "../../store/linkedAccount/linked-account-slice";
 import { fetchLinkedAccountContext } from "../../store/linkedAccount/linked-account-actions";
+import ReportSummaryMetrics from "../Reports/ReportSummaryMetrics";
+import { ExpenseDistribution } from "./ExpenseDistribution";
+import { IncomeDistribution } from "./IncomeDistribution";
+import type { DashboardCategorySlice } from "./dashboard-utils";
 import { isSupportedDashboardMonth, useDashboardMonth } from "./useDashboardMonth";
-import "./visual-dashboard.css";
 import "./family-dashboard.css";
 
 const COLORS = ["#d87366", "#e8a15b", "#9c89ca", "#739fc6", "#d9ac50", "#319b88", "#69b6c7", "#ce81a0"];
+const metricKeys = ["balance", "income", "expenses", "surplus"] as const;
+type MetricKey = typeof metricKeys[number];
+
+function categorySlices(categories: FamilyCategory[] | null): DashboardCategorySlice[] {
+    return (categories ?? []).map((category, index) => ({
+        key: `${category.userId}:${category.categoryId}`,
+        id: category.categoryId,
+        label: category.path,
+        participant: category.username,
+        color: COLORS[index % COLORS.length],
+        amount: category.amount,
+        categoryIds: [category.categoryId],
+        parentId: null,
+        isOther: false,
+    }));
+}
+
+function FamilyMemberComparison({ data, renderAmount }: {
+    data: FamilyStatistics;
+    renderAmount: (totals: FamilyTotals, key: MetricKey) => ReactNode;
+}) {
+    const { t } = useTranslation();
+    const titleId = useId();
+    const columns = [
+        ...data.participants.map((member) => ({
+            key: String(member.userId),
+            label: member.username,
+            master: member.isMaster,
+            totals: member.totals,
+        })),
+        { key: "total", label: t("dashboard.family.total"), master: false, totals: data.totals },
+    ];
+    const memberLabel = (label: string, master: boolean) => <>{label}{master && <small>{t("dashboard.family.master")}</small>}</>;
+
+    return <section className="visual-dashboard-card family-dashboard-comparison" data-qa="family-participants" aria-labelledby={titleId}>
+        <h2 id={titleId}>{t("dashboard.family.participants")}</h2>
+        <div className="family-dashboard-table-wrap" role="region" aria-labelledby={titleId} tabIndex={0}>
+            <table aria-labelledby={titleId}>
+                <thead><tr>
+                    <th scope="col">{t("dashboard.family.metric")}</th>
+                    {columns.map(({ key, label, master }) => <th scope="col" key={key}>{memberLabel(label, master)}</th>)}
+                </tr></thead>
+                <tbody>
+                    {metricKeys.map((metric) => <tr key={metric}>
+                        <th scope="row">{t(`dashboard.family.${metric}`)}</th>
+                        {columns.map(({ key, totals }) => <td key={key}>{renderAmount(totals, metric)}</td>)}
+                    </tr>)}
+                </tbody>
+            </table>
+        </div>
+        <div className="family-dashboard-members">
+            {columns.map(({ key, label, master, totals }) => <section className="family-dashboard-member" key={key}>
+                <h3>{memberLabel(label, master)}</h3>
+                <dl>{metricKeys.map((metric) => <div key={metric}>
+                    <dt>{t(`dashboard.family.${metric}`)}</dt>
+                    <dd>{renderAmount(totals, metric)}</dd>
+                </div>)}</dl>
+            </section>)}
+        </div>
+    </section>;
+}
 
 const FamilyDashboard = () => {
     const { t, i18n } = useTranslation();
     const dispatch = useAppDispatch();
+    const transferNoteId = useId();
+    const [transferNoteOpen, setTransferNoteOpen] = useState(false);
     const userId = useAppSelector((state) => state.auth.user?.id);
     const links = useAppSelector((state) => state.linkedAccount.linkState?.linkedAccounts);
     const membershipKey = (links ?? []).map((account) => account.id).sort((a, b) => a - b).join(",");
     const { selectedMonth, currentMonth, isHistoricalMonth, selectMonth } = useDashboardMonth(true);
+    const month = dayjs(`${selectedMonth}-01`);
     const query = useGetFamilyStatisticsQuery({
         year: Number(selectedMonth.slice(0, 4)), month: Number(selectedMonth.slice(5)),
         sessionUserId: userId ?? 0, membershipKey,
@@ -44,95 +109,85 @@ const FamilyDashboard = () => {
         return () => window.removeEventListener("focus", refresh);
     }, [query.refetch]);
 
-    const amount = (value: number | null, complete: boolean, qa?: string) => complete && value !== null
-        ? <Num currency={data?.currency} dataQa={qa} fractionDigits={2} kind="neutral" locale={i18n.language} value={value} />
-        : <span data-qa={qa}>{t("dashboard.family.unavailable")}</span>;
+    const amount = (totals: FamilyTotals, key: MetricKey, summary = false) => {
+        const value = totals[key];
+        const complete = key === "balance" ? totals.balanceComplete : totals.cashFlowComplete;
+        if (!complete || value === null) return <span className="family-dashboard-unavailable">{t("dashboard.family.unavailable")}</span>;
+        const tone = key === "income" || (key === "surplus" && value >= 0.005) ? "income"
+            : key === "expenses" || (key === "surplus" && value <= -0.005) ? "expense" : "neutral";
+        return <Num currency={data?.currency} currencySize="sm" dataQa={summary ? `family-${key}-total` : undefined}
+            accessibleLabel={t(`dashboard.family.${key}`)} fractionDigits={2} kind={summary ? tone : "neutral"}
+            locale={i18n.language} signage={key === "surplus" ? "signed" : "negative-only"} suppressRoundedZeroSign wrap value={value} />;
+    };
     const missing = (scope: "balance" | "cashFlow") => {
         const rates = Array.from(new Set(data?.missingRates.filter((rate) => rate.scope === scope)
             .map((rate) => `${rate.currency} (${rate.date.slice(0, 10)})`) ?? []));
-        return <div className="family-dashboard-missing" role="status">
-            <strong>{t("dashboard.unavailable.title")}</strong>
-            <span>{t("dashboard.visual.ratesMissing", { currencies: rates.join(", ") })}</span>
-            <InExButton kind="ghost" size="sm" onClick={() => void query.refetch()}>{t("dashboard.family.refresh")}</InExButton>
+        return <div className="family-dashboard-missing" data-qa={`family-missing-${scope}`} role="status">
+            <strong>{t(scope === "balance" ? "dashboard.family.balance" : "dashboard.family.cashFlow")}</strong>
+            <span>{rates.length ? t("dashboard.visual.ratesMissing", { currencies: rates.join(", ") }) : t("dashboard.family.unavailable")}</span>
+            {scope === "balance" && data && !data.totals.cashFlowComplete && (
+                <span>{t("dashboard.family.currency", { currency: data.currency })}</span>
+            )}
         </div>;
     };
-    const categoryPanel = (flow: "income" | "expense", categories: FamilyCategory[] | null) => (
-        <section className="visual-dashboard-card family-dashboard-category" data-qa={`family-${flow}-categories`} aria-labelledby={`family-${flow}-title`}>
-            <h2 id={`family-${flow}-title`}>{t(flow === "income" ? "dashboard.visual.incomeTitle" : "dashboard.visual.expensesTitle")}</h2>
-            <p>{t("dashboard.family.categoryScope")}</p>
-            {!data?.totals.cashFlowComplete ? missing("cashFlow") : !categories?.length
-                ? <p role="status">{t(flow === "income" ? "dashboard.visual.incomeEmpty" : "dashboard.visual.expenseEmpty")}</p>
-                : <div className="family-dashboard-category-layout">
-                    <div className="family-dashboard-pie" aria-hidden="true">
-                        <ResponsiveContainer width="100%" height={200}>
-                            <PieChart><Pie data={categories} dataKey="amount" innerRadius={60} outerRadius={90} isAnimationActive={false}>
-                                {categories.map((category, index) => <Cell key={`${category.userId}:${category.categoryId}`} fill={COLORS[index % COLORS.length]} />)}
-                            </Pie></PieChart>
-                        </ResponsiveContainer>
-                    </div>
-                    <ul className="family-dashboard-category-list">
-                        {categories.map((category, index) => <li key={`${category.userId}:${category.categoryId}`}>
-                            <span className="visual-dashboard-swatch" aria-hidden="true" style={{ background: COLORS[index % COLORS.length] }} />
-                            <span className="family-dashboard-category-name">{category.path}<small>{category.username}</small></span>
-                            {amount(category.amount, true)}
-                        </li>)}
-                    </ul>
-                </div>}
-        </section>
-    );
-    const participantValues = (totals: FamilyTotals) => (
-        <dl className="family-dashboard-participant-totals">
-            {(["balance", "income", "expenses", "surplus"] as const).map((key) => <div key={key}>
-                <dt>{t(`dashboard.family.${key}`)}</dt>
-                <dd>{amount(totals[key], key === "balance" ? totals.balanceComplete : totals.cashFlowComplete)}</dd>
-            </div>)}
-        </dl>
-    );
+    const distributionState = {
+        baseCurrency: data?.currency ?? "",
+        pending: false,
+        error: false,
+        missingRates: [],
+        unavailable: () => <div className="visual-dashboard-state">{t("dashboard.family.unavailable")}</div>,
+    };
 
-    return <BasicPage title={t("dashboard.title")} subtitle={t("dashboard.family.title")} frame="management" extra={
+    return <BasicPage title={t("dashboard.family.title")} subtitle={t("dashboard.family.readOnly")} frame="management" headerClassName="family-dashboard-header" extra={
         <div className="visual-dashboard-actions">
             <div className="visual-dashboard-month-controls" role="group" aria-label={t("dashboard.visual.monthLabel")}>
-                <InExButton aria-label={t("dashboard.visual.previousMonth")} data-qa="family-month-previous" disabled={!isSupportedDashboardMonth(dayjs(`${selectedMonth}-01`).subtract(1, "month"))} icon={<ChevronLeft size={15} />} kind="ghost" size="sm" onClick={() => selectMonth(dayjs(`${selectedMonth}-01`).subtract(1, "month"))} />
-                <DatePicker allowClear={false} aria-label={t("dashboard.visual.monthLabel")} className="visual-dashboard-month-picker" data-qa="family-month-picker" disabledDate={(date) => !isSupportedDashboardMonth(date) || date.startOf("month").isAfter(dayjs(`${currentMonth}-01`))} format="MMMM YYYY" inputReadOnly onChange={selectMonth} picker="month" value={dayjs(`${selectedMonth}-01`)} />
-                <InExButton aria-label={t("dashboard.visual.nextMonth")} data-qa="family-month-next" disabled={!isHistoricalMonth} icon={<ChevronRight size={15} />} kind="ghost" size="sm" onClick={() => selectMonth(dayjs(`${selectedMonth}-01`).add(1, "month"))} />
+                <InExButton aria-label={t("dashboard.visual.previousMonth")} data-qa="family-month-previous" disabled={!isSupportedDashboardMonth(month.subtract(1, "month"))} icon={<ChevronLeft size={15} aria-hidden="true" />} kind="ghost" size="sm" onClick={() => selectMonth(month.subtract(1, "month"))} />
+                <DatePicker allowClear={false} aria-label={t("dashboard.visual.monthLabel")} className="visual-dashboard-month-picker" data-qa="family-month-picker" disabledDate={(date) => !isSupportedDashboardMonth(date) || date.startOf("month").isAfter(dayjs(`${currentMonth}-01`))} format="MMMM YYYY" inputReadOnly onChange={selectMonth} picker="month" value={month} />
+                <InExButton aria-label={t("dashboard.visual.nextMonth")} data-qa="family-month-next" disabled={!isHistoricalMonth} icon={<ChevronRight size={15} aria-hidden="true" />} kind="ghost" size="sm" onClick={() => selectMonth(month.add(1, "month"))} />
             </div>
-            <InExButton kind="ghost" size="sm" disabled={query.isFetching} data-qa="family-refresh" onClick={() => void query.refetch()}>{t("dashboard.family.refresh")}</InExButton>
+            <InExButton aria-label={t("dashboard.family.refresh")} title={t("dashboard.family.refresh")}
+                icon={<RefreshCw size={15} aria-hidden="true" />} kind="ghost" size="sm" disabled={query.isFetching} data-qa="family-refresh" onClick={() => void query.refetch()} />
+            <Popover content={<div className="family-dashboard-transfer-note" id={transferNoteId} data-qa="family-transfer-note">{t("dashboard.family.transferNote")}</div>}
+                open={transferNoteOpen} onOpenChange={setTransferNoteOpen} placement="bottomRight" trigger="click" destroyOnHidden>
+                <span className="family-dashboard-info-anchor">
+                    <InExButton aria-label={t("dashboard.family.transferNoteLabel")} aria-expanded={transferNoteOpen}
+                        aria-controls={transferNoteOpen ? transferNoteId : undefined} aria-describedby={transferNoteOpen ? transferNoteId : undefined}
+                        icon={<CircleHelp size={17} aria-hidden="true" />} kind="ghost" size="sm" data-qa="family-transfer-info"
+                        onKeyDown={(event) => {
+                            if (event.key === "Escape" && transferNoteOpen) {
+                                event.stopPropagation();
+                                setTransferNoteOpen(false);
+                            }
+                        }} />
+                </span>
+            </Popover>
         </div>
     }>
         <div className="visual-dashboard-workspace family-dashboard" data-qa="family-dashboard" aria-busy={query.isFetching}>
-            <Alert showIcon type="info" message={t("dashboard.family.readOnly")} />
             {query.isFetching || query.isLoading ? <div className="family-dashboard-loading" role="status"><Spin /><span>{t("dashboard.family.loading")}</span></div>
                 : query.isError || !data ? <div className="visual-dashboard-state" role="alert"><span>{t("dashboard.family.error")}</span><InExButton kind="ghost" onClick={() => void query.refetch()}>{t("dashboard.family.refresh")}</InExButton></div>
                     : <>
-                        <div className="family-dashboard-context" data-qa="family-context">
-                            <strong>{t("dashboard.family.currency", { currency: data.currency })}</strong>
-                            <span>{data.participants.map((participant) => participant.username).join(" · ")}</span>
-                        </div>
-                        <div className="family-dashboard-summary">
-                            <section className="visual-dashboard-card" data-qa="family-balance" aria-labelledby="family-balance-title">
-                                <h2 id="family-balance-title">{t("dashboard.family.balance")}</h2>
-                                <p>{t("dashboard.family.balanceScope", { date: new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(dayjs(data.balanceDate.slice(0, 10)).toDate()) })}</p>
-                                {data.totals.balanceComplete ? <div className="family-dashboard-main-amount">{amount(data.totals.balance, true, "family-balance-total")}</div> : missing("balance")}
-                            </section>
-                            <section className="visual-dashboard-card" data-qa="family-cash-flow" aria-labelledby="family-flow-title">
-                                <h2 id="family-flow-title">{t("dashboard.family.cashFlow")}</h2>
-                                <p>{dayjs(`${selectedMonth}-01`).format("MMMM YYYY")}</p>
-                                {!data.totals.cashFlowComplete ? missing("cashFlow") : <dl className="family-dashboard-flow">
-                                    {(["income", "expenses", "surplus"] as const).map((key) => <div key={key}><dt>{t(`dashboard.family.${key}`)}</dt><dd>{amount(data.totals[key], true, `family-${key}-total`)}</dd></div>)}
-                                </dl>}
-                            </section>
-                        </div>
-                        <div className="family-dashboard-categories">{categoryPanel("expense", data.expenseCategories)}{categoryPanel("income", data.incomeCategories)}</div>
-                        <section className="visual-dashboard-card" data-qa="family-participants" aria-labelledby="family-participants-title">
-                            <h2 id="family-participants-title">{t("dashboard.family.participants")}</h2>
-                            <div className="family-dashboard-participants">
-                                {data.participants.map((participant) => <section className="family-dashboard-participant" key={participant.userId} aria-label={participant.username}>
-                                    <h3>{participant.username}{participant.isMaster ? <small>{t("dashboard.family.master")}</small> : null}</h3>
-                                    {participantValues(participant.totals)}
-                                </section>)}
-                            </div>
-                            <p>{t("dashboard.family.transferNote")}</p>
+                        <section className="report-summary" data-qa="family-summary" aria-label={t("dashboard.family.summary")}>
+                            <ReportSummaryMetrics metrics={metricKeys.map((key) => ({
+                                key,
+                                label: t(`dashboard.family.${key}`),
+                                value: amount(data.totals, key, true),
+                                detail: key === "balance"
+                                    ? <time data-qa="family-balance-date" dateTime={data.balanceDate.slice(0, 10)}>
+                                        {t("dashboard.family.balanceScope", { date: new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(dayjs(data.balanceDate.slice(0, 10)).toDate()) })}
+                                    </time>
+                                    : <time dateTime={selectedMonth}>{month.format("MMMM YYYY")}</time>,
+                            }))} />
                         </section>
+                        {!data.totals.balanceComplete && missing("balance")}
+                        {!data.totals.cashFlowComplete && missing("cashFlow")}
+                        <div className="family-dashboard-categories">
+                            <ExpenseDistribution {...distributionState} slices={categorySlices(data.expenseCategories)}
+                                readOnly={{ total: data.totals.cashFlowComplete ? data.totals.expenses : null, legendLimit: 8 }} scopeKey={selectedMonth} />
+                            <IncomeDistribution {...distributionState} slices={categorySlices(data.incomeCategories)}
+                                readOnly={{ total: data.totals.cashFlowComplete ? data.totals.income : null }} variant="compact" />
+                        </div>
+                        <FamilyMemberComparison data={data} renderAmount={amount} />
                     </>}
         </div>
     </BasicPage>;

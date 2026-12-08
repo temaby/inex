@@ -1,0 +1,109 @@
+.report-summary {
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-3);
+}
+
+.report-summary__metrics {
+  display: grid;
+  grid-template-columns: repeat(var(--metric-count), minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  background: var(--border-1);
+}
+
+.report-summary__metrics > div {
+  container-type: inline-size;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-surface);
+}
+
+.report-summary__metrics > .report-summary__highlight {
+  background: var(--bg-stripe);
+}
+
+.report-summary dt {
+  color: var(--fg-2);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+}
+
+.report-summary dd {
+  margin: var(--space-1) 0 0;
+  color: var(--fg-1);
+  font: var(--fw-semibold) var(--fs-24)/var(--lh-tight) var(--font-num);
+  font-size: clamp(12px, calc(100cqi / var(--amount-width, 8)), var(--fs-24));
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.report-summary dd [aria-hidden="true"] {
+  max-width: 100%;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.report-summary dd [aria-hidden="true"] > :first-child {
+  white-space: normal;
+}
+
+.report-summary dd[data-tone="income"] { color: var(--income-fg); }
+.report-summary dd[data-tone="expense"] { color: var(--expense-fg); }
+.report-summary__amount {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: var(--space-1);
+}
+
+.report-summary__amount small {
+  font-size: 0.72em;
+  font-weight: var(--fw-semibold);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.report-summary__metrics--with-details > div {
+  padding-block-end: var(--space-1);
+}
+
+.report-summary dd.report-summary__detail {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  margin: 0;
+  min-block-size: calc(1lh + 2px);
+  font: var(--fw-medium) var(--fs-12)/var(--lh-normal) var(--font-sans);
+}
+
+@container (max-width: 190px) {
+  .report-summary dd.report-summary__detail {
+    min-block-size: calc(2lh + 2px);
+  }
+}
+
+@media (max-width: 1199px) {
+  .report-summary__metrics {
+    grid-template-columns: repeat(min(4, var(--metric-count)), minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .report-summary__metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .report-summary__metrics > div {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .report-summary dd {
+    font-size: clamp(11px, calc(100cqi / var(--amount-width, 8)), clamp(13px, 4vw, 18px));
+  }
+
+  .report-summary__highlight {
+    grid-column: 1 / -1;
+  }
+}

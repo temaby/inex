@@ -14,6 +14,8 @@ export interface DashboardCategorySlice {
   key: string;
   id: number | null;
   label: string;
+  participant?: string;
+  color?: string;
   amount: number;
   categoryIds: number[];
   isOther: boolean;
