@@ -13,6 +13,7 @@ npm run visual-qa:budgets
 npm run visual-qa:categories
 npm run visual-qa:dashboard
 npm run visual-qa:family-dashboard
+npm run visual-qa:family-report-categories
 npm run visual-qa:personal-transfers
 npm run visual-qa:hero-consistency
 npm run visual-qa:profile
@@ -29,6 +30,7 @@ Output is refreshed under:
 - `docs/implementation/visual-qa/categories/`
 - `docs/implementation/visual-qa/visual-dashboard/` (both `visual-qa:dashboard` and `visual-qa:visual-dashboard`)
 - `docs/implementation/visual-qa/family-dashboard/`
+- `docs/implementation/visual-qa/family-report-categories/`
 - `docs/implementation/visual-qa/personal-dashboard-transfers/`
 - `docs/implementation/visual-qa/hero-consistency/`
 - `docs/implementation/visual-qa/profile/`

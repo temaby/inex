@@ -16,6 +16,8 @@ public class InExDbContext : IdentityDbContext<AppUser, AppRole, int>
 
     public DbSet<Account> Accounts { get; set; } = null!;
     public DbSet<Category> Categories { get; set; } = null!;
+    public DbSet<FamilyReportCategory> FamilyReportCategories { get; set; } = null!;
+    public DbSet<FamilyReportCategoryMapping> FamilyReportCategoryMappings { get; set; } = null!;
     public DbSet<Budget> Budgets { get; set; } = null!;
     public DbSet<BudgetCategory> BudgetCategories { get; set; } = null!;
     public DbSet<Currency> Currencies { get; set; } = null!;
@@ -34,6 +36,8 @@ public class InExDbContext : IdentityDbContext<AppUser, AppRole, int>
 
         builder.ApplyConfiguration(new AccountConfiguration());
         builder.ApplyConfiguration(new CategoryConfiguration());
+        builder.ApplyConfiguration(new FamilyReportCategoryConfiguration());
+        builder.ApplyConfiguration(new FamilyReportCategoryMappingConfiguration());
         builder.ApplyConfiguration(new BudgetConfiguration());
         builder.ApplyConfiguration(new BudgetCategoryConfiguration());
         builder.ApplyConfiguration(new CurrencyConfiguration());

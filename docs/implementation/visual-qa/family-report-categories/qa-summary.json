@@ -1,0 +1,406 @@
+{
+  "generatedAt": "2026-12-15T19:52:26.029Z",
+  "page": "family-report-categories",
+  "dataMode": "fixture",
+  "harness": {
+    "runner": "Node CDP headless browser",
+    "viteMode": "test",
+    "realBackendCalled": false,
+    "fixedNow": "2026-04-30T12:00:00.000Z"
+  },
+  "screenshots": [
+    "list-1440.png",
+    "list-1024.png",
+    "list-390.png",
+    "list-360.png",
+    "edit-1440.png",
+    "picker-390.png",
+    "branch-390.png",
+    "edit-ru-360.png"
+  ],
+  "states": [
+    {
+      "name": "list-1440",
+      "page": "family-report-categories",
+      "route": "/dashboard/family-categories",
+      "dataMode": "fixture",
+      "screenshot": "list-1440.png",
+      "scenario": "list",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "hasHorizontalOverflow": false,
+      "bottomNavVisible": false,
+      "bottomNavOccludesLastContent": false,
+      "drawerOpen": false,
+      "drawerFits": true,
+      "footerFits": true,
+      "rows": 2,
+      "mappingRows": 0,
+      "branchSelected": false,
+      "coverageVisible": true,
+      "inheritedVisible": false,
+      "routePath": "/dashboard/family-categories",
+      "pngDimensions": {
+        "width": 1440,
+        "height": 1000,
+        "mode": "fullPage"
+      },
+      "requestLog": [
+        "POST /auth/refresh",
+        "GET /auth/me",
+        "GET /auth/link-state",
+        "GET /family-report-categories",
+        "GET /reports/family",
+        "GET /family-report-categories"
+      ],
+      "consoleMessages": [
+        "[vite] connecting...",
+        "[vite] connected.",
+        "%cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold",
+        "⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.",
+        "⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath."
+      ]
+    },
+    {
+      "name": "list-1024",
+      "page": "family-report-categories",
+      "route": "/dashboard/family-categories",
+      "dataMode": "fixture",
+      "screenshot": "list-1024.png",
+      "scenario": "list",
+      "viewport": {
+        "width": 1024,
+        "height": 1000
+      },
+      "hasHorizontalOverflow": false,
+      "bottomNavVisible": false,
+      "bottomNavOccludesLastContent": false,
+      "drawerOpen": false,
+      "drawerFits": true,
+      "footerFits": true,
+      "rows": 2,
+      "mappingRows": 0,
+      "branchSelected": false,
+      "coverageVisible": true,
+      "inheritedVisible": false,
+      "routePath": "/dashboard/family-categories",
+      "pngDimensions": {
+        "width": 1024,
+        "height": 1000,
+        "mode": "fullPage"
+      },
+      "requestLog": [
+        "POST /auth/refresh",
+        "GET /auth/me",
+        "GET /auth/link-state",
+        "GET /family-report-categories"
+      ],
+      "consoleMessages": [
+        "[vite] connecting...",
+        "[vite] connected.",
+        "%cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold",
+        "⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.",
+        "⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath."
+      ]
+    },
+    {
+      "name": "list-390",
+      "page": "family-report-categories",
+      "route": "/dashboard/family-categories",
+      "dataMode": "fixture",
+      "screenshot": "list-390.png",
+      "scenario": "list",
+      "viewport": {
+        "width": 390,
+        "height": 900
+      },
+      "hasHorizontalOverflow": false,
+      "bottomNavVisible": true,
+      "bottomNavOccludesLastContent": false,
+      "drawerOpen": false,
+      "drawerFits": true,
+      "footerFits": true,
+      "rows": 2,
+      "mappingRows": 0,
+      "branchSelected": false,
+      "coverageVisible": true,
+      "inheritedVisible": false,
+      "routePath": "/dashboard/family-categories",
+      "pngDimensions": {
+        "width": 390,
+        "height": 900,
+        "mode": "fullPage"
+      },
+      "requestLog": [
+        "POST /auth/refresh",
+        "GET /auth/me",
+        "GET /auth/link-state",
+        "GET /family-report-categories"
+      ],
+      "consoleMessages": [
+        "[vite] connecting...",
+        "[vite] connected.",
+        "%cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold",
+        "⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.",
+        "⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath."
+      ]
+    },
+    {
+      "name": "list-360",
+      "page": "family-report-categories",
+      "route": "/dashboard/family-categories",
+      "dataMode": "fixture",
+      "screenshot": "list-360.png",
+      "scenario": "list",
+      "viewport": {
+        "width": 360,
+        "height": 900
+      },
+      "hasHorizontalOverflow": false,
+      "bottomNavVisible": true,
+      "bottomNavOccludesLastContent": false,
+      "drawerOpen": false,
+      "drawerFits": true,
+      "footerFits": true,
+      "rows": 2,
+      "mappingRows": 0,
+      "branchSelected": false,
+      "coverageVisible": true,
+      "inheritedVisible": false,
+      "routePath": "/dashboard/family-categories",
+      "pngDimensions": {
+        "width": 360,
+        "height": 900,
+        "mode": "fullPage"
+      },
+      "requestLog": [
+        "POST /auth/refresh",
+        "GET /auth/me",
+        "GET /auth/link-state",
+        "GET /family-report-categories"
+      ],
+      "consoleMessages": [
+        "[vite] connecting...",
+        "[vite] connected.",
+        "%cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold",
+        "⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.",
+        "⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath."
+      ]
+    },
+    {
+      "name": "edit-1440",
+      "page": "family-report-categories",
+      "route": "/dashboard/family-categories",
+      "dataMode": "fixture",
+      "screenshot": "edit-1440.png",
+      "scenario": "edit",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "hasHorizontalOverflow": false,
+      "bottomNavVisible": false,
+      "bottomNavOccludesLastContent": false,
+      "drawerOpen": true,
+      "drawerFits": true,
+      "footerFits": true,
+      "rows": 2,
+      "mappingRows": 2,
+      "branchSelected": false,
+      "coverageVisible": true,
+      "inheritedVisible": false,
+      "routePath": "/dashboard/family-categories",
+      "pngDimensions": {
+        "width": 1440,
+        "height": 1000,
+        "mode": "fullPage"
+      },
+      "requestLog": [
+        "POST /auth/refresh",
+        "GET /auth/me",
+        "GET /auth/link-state",
+        "GET /family-report-categories"
+      ],
+      "consoleMessages": [
+        "[vite] connecting...",
+        "[vite] connected.",
+        "%cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold",
+        "⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.",
+        "⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath."
+      ]
+    },
+    {
+      "name": "picker-390",
+      "page": "family-report-categories",
+      "route": "/dashboard/family-categories",
+      "dataMode": "fixture",
+      "screenshot": "picker-390.png",
+      "scenario": "picker",
+      "viewport": {
+        "width": 390,
+        "height": 900
+      },
+      "hasHorizontalOverflow": false,
+      "bottomNavVisible": true,
+      "bottomNavOccludesLastContent": false,
+      "drawerOpen": true,
+      "drawerFits": true,
+      "footerFits": true,
+      "rows": 2,
+      "mappingRows": 0,
+      "branchSelected": false,
+      "coverageVisible": true,
+      "inheritedVisible": true,
+      "routePath": "/dashboard/family-categories",
+      "pngDimensions": {
+        "width": 390,
+        "height": 900,
+        "mode": "fullPage"
+      },
+      "requestLog": [
+        "POST /auth/refresh",
+        "GET /auth/me",
+        "GET /auth/link-state",
+        "GET /family-report-categories"
+      ],
+      "consoleMessages": [
+        "[vite] connecting...",
+        "[vite] connected.",
+        "%cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold",
+        "⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.",
+        "⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath."
+      ]
+    },
+    {
+      "name": "branch-390",
+      "page": "family-report-categories",
+      "route": "/dashboard/family-categories",
+      "dataMode": "fixture",
+      "screenshot": "branch-390.png",
+      "scenario": "branch",
+      "viewport": {
+        "width": 390,
+        "height": 900
+      },
+      "hasHorizontalOverflow": false,
+      "bottomNavVisible": true,
+      "bottomNavOccludesLastContent": false,
+      "drawerOpen": true,
+      "drawerFits": true,
+      "footerFits": true,
+      "rows": 2,
+      "mappingRows": 1,
+      "branchSelected": true,
+      "coverageVisible": true,
+      "inheritedVisible": true,
+      "routePath": "/dashboard/family-categories",
+      "pngDimensions": {
+        "width": 390,
+        "height": 900,
+        "mode": "fullPage"
+      },
+      "requestLog": [
+        "POST /auth/refresh",
+        "GET /auth/me",
+        "GET /auth/link-state",
+        "GET /family-report-categories"
+      ],
+      "consoleMessages": [
+        "[vite] connecting...",
+        "[vite] connected.",
+        "%cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold",
+        "⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.",
+        "⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath."
+      ]
+    },
+    {
+      "name": "edit-ru-360",
+      "page": "family-report-categories",
+      "route": "/dashboard/family-categories",
+      "dataMode": "fixture",
+      "screenshot": "edit-ru-360.png",
+      "scenario": "russian",
+      "viewport": {
+        "width": 360,
+        "height": 900
+      },
+      "hasHorizontalOverflow": false,
+      "bottomNavVisible": true,
+      "bottomNavOccludesLastContent": false,
+      "drawerOpen": true,
+      "drawerFits": true,
+      "footerFits": true,
+      "rows": 2,
+      "mappingRows": 2,
+      "branchSelected": false,
+      "coverageVisible": true,
+      "inheritedVisible": false,
+      "routePath": "/dashboard/family-categories",
+      "pngDimensions": {
+        "width": 360,
+        "height": 970,
+        "mode": "fullPage"
+      },
+      "requestLog": [
+        "POST /auth/refresh",
+        "GET /auth/me",
+        "GET /auth/link-state",
+        "GET /family-report-categories"
+      ],
+      "consoleMessages": [
+        "[vite] connecting...",
+        "[vite] connected.",
+        "%cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold",
+        "⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.",
+        "⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath."
+      ]
+    }
+  ],
+  "apiRequests": [
+    "POST /auth/refresh",
+    "GET /auth/me",
+    "GET /auth/link-state",
+    "GET /family-report-categories",
+    "GET /reports/family",
+    "GET /family-report-categories",
+    "POST /auth/refresh",
+    "GET /auth/me",
+    "GET /auth/link-state",
+    "GET /family-report-categories",
+    "POST /auth/refresh",
+    "GET /auth/me",
+    "GET /auth/link-state",
+    "GET /family-report-categories",
+    "POST /auth/refresh",
+    "GET /auth/me",
+    "GET /auth/link-state",
+    "GET /family-report-categories",
+    "POST /auth/refresh",
+    "GET /auth/me",
+    "GET /auth/link-state",
+    "GET /family-report-categories",
+    "POST /auth/refresh",
+    "GET /auth/me",
+    "GET /auth/link-state",
+    "GET /family-report-categories",
+    "POST /auth/refresh",
+    "GET /auth/me",
+    "GET /auth/link-state",
+    "GET /family-report-categories",
+    "POST /auth/refresh",
+    "GET /auth/me",
+    "GET /auth/link-state",
+    "GET /family-report-categories"
+  ],
+  "unhandledApiRequests": [],
+  "checks": {
+    "hasFailures": false,
+    "failures": [],
+    "mobile390NoHorizontalOverflow": true,
+    "mobile360NoHorizontalOverflow": true,
+    "mobileBottomNavClear": true,
+    "fixtureModeAvoidedBackendApis": true
+  }
+}

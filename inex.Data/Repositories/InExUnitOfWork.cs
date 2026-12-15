@@ -40,6 +40,10 @@ public sealed partial class InExUnitOfWork : UnitOfWork, IInExUnitOfWork
     public IRepository<AppUser> UserRepository => _userRepository ?? (_userRepository = new Repository<AppUser>((InExDbContext)_db));
     public IRepository<UserAccountLink> UserAccountLinkRepository => _userAccountLinkRepository ?? (_userAccountLinkRepository = new Repository<UserAccountLink>((InExDbContext)_db));
     public IEditableRepository<Category> CategoryRepository => _categoryRepository ?? (_categoryRepository = new EditableRepository<Category>((InExDbContext)_db));
+    public IEditableRepository<FamilyReportCategory> FamilyReportCategoryRepository =>
+        _familyReportCategoryRepository ??= new EditableRepository<FamilyReportCategory>((InExDbContext)_db);
+    public IEditableRepository<FamilyReportCategoryMapping> FamilyReportCategoryMappingRepository =>
+        _familyReportCategoryMappingRepository ??= new EditableRepository<FamilyReportCategoryMapping>((InExDbContext)_db);
     public IEditableRepository<Budget> BudgetRepository => _budgetRepository ?? (_budgetRepository = new BudgetRepository((InExDbContext)_db));
     public IEditableRepository<Account> AccountRepository => _accountRepository ?? (_accountRepository = new EditableRepository<Account>((InExDbContext)_db));
     public IEditableRepository<Tag> TagRepository => _tagRepository ?? (_tagRepository = new EditableRepository<Tag>((InExDbContext)_db));
@@ -61,6 +65,8 @@ public sealed partial class InExUnitOfWork : UnitOfWork, IInExUnitOfWork
     private IRepository<AppUser>? _userRepository;
     private IRepository<UserAccountLink>? _userAccountLinkRepository;
     private IEditableRepository<Category>? _categoryRepository;
+    private IEditableRepository<FamilyReportCategory>? _familyReportCategoryRepository;
+    private IEditableRepository<FamilyReportCategoryMapping>? _familyReportCategoryMappingRepository;
     private IEditableRepository<Budget>? _budgetRepository;
     private IEditableRepository<Account>? _accountRepository;
     private IEditableRepository<Tag>? _tagRepository;

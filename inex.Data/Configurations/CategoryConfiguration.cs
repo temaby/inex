@@ -11,6 +11,9 @@ public class CategoryConfiguration : EntityConfiguration<Category>
     {
         base.Configure(builder);
 
+        builder.HasAlternateKey(category => new { category.Id, category.UserId })
+            .HasName("AK_category__id_user");
+
         builder.HasOne(c => c.ParentCategory)
               .WithMany(c => c.SubCategories)
               .HasForeignKey(c => c.ParentCategoryId)

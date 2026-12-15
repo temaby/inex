@@ -139,7 +139,7 @@ namespace inex.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp")
                         .HasColumnName("created")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                     b.Property<int?>("CreatedBy")
                         .HasColumnType("int")
@@ -485,6 +485,9 @@ namespace inex.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasAlternateKey("Id", "UserId")
+                        .HasName("AK_category__id_user");
+
                     b.HasIndex("ParentCategoryId");
 
                     b.HasIndex("UserId");
@@ -668,6 +671,141 @@ namespace inex.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("exchange_rate");
+                });
+
+            modelBuilder.Entity("inex.Data.Models.FamilyReportCategory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("family_report_category_pk");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("Created")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp")
+                        .HasColumnName("created")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int?>("CreatedBy")
+                        .HasColumnType("int")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
+                        .HasColumnName("normalized_name")
+                        .UseCollation("utf8mb4_bin");
+
+                    b.Property<int>("OwnerUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("owner_user_fk");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("revision");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int")
+                        .HasColumnName("sort_order");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int")
+                        .HasColumnName("type");
+
+                    b.Property<DateTime>("Updated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp")
+                        .HasColumnName("updated")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP");
+
+                    b.Property<int?>("UpdatedBy")
+                        .HasColumnType("int")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OwnerUserId")
+                        .HasName("AK_family_report_category__id_owner");
+
+                    b.HasIndex("OwnerUserId", "Type", "NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("UX_family_report_category__owner_type_name");
+
+                    b.ToTable("family_report_category", t =>
+                        {
+                            t.HasCheckConstraint("CK_family_report_category__name", "CHAR_LENGTH(`normalized_name`) > 0");
+
+                            t.HasCheckConstraint("CK_family_report_category__sort_order", "`sort_order` >= 0");
+
+                            t.HasCheckConstraint("CK_family_report_category__type", "`type` IN (1, 2)");
+                        });
+                });
+
+            modelBuilder.Entity("inex.Data.Models.FamilyReportCategoryMapping", b =>
+                {
+                    b.Property<int>("OwnerUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("owner_user_fk");
+
+                    b.Property<int>("SourceCategoryId")
+                        .HasColumnType("int")
+                        .HasColumnName("source_category_fk");
+
+                    b.Property<DateTime>("Created")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp")
+                        .HasColumnName("created")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int?>("CreatedBy")
+                        .HasColumnType("int")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("FamilyReportCategoryId")
+                        .HasColumnType("int")
+                        .HasColumnName("family_report_category_fk");
+
+                    b.Property<bool>("IncludeDescendants")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("include_descendants");
+
+                    b.Property<int>("SourceUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("source_user_fk");
+
+                    b.Property<DateTime>("Updated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp")
+                        .HasColumnName("updated")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP");
+
+                    b.Property<int?>("UpdatedBy")
+                        .HasColumnType("int")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("OwnerUserId", "SourceCategoryId");
+
+                    b.HasIndex("FamilyReportCategoryId", "OwnerUserId")
+                        .HasDatabaseName("IX_family_report_mapping__target_owner");
+
+                    b.HasIndex("SourceCategoryId", "SourceUserId")
+                        .HasDatabaseName("IX_family_report_mapping__source_owner");
+
+                    b.ToTable("family_report_category_mapping");
                 });
 
             modelBuilder.Entity("inex.Data.Models.InternalTransferRequest", b =>
@@ -1013,7 +1151,7 @@ namespace inex.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                     b.Property<int>("LinkedUserId")
                         .HasColumnType("int")
@@ -1184,6 +1322,35 @@ namespace inex.Data.Migrations
                     b.Navigation("ParentCategory");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("inex.Data.Models.FamilyReportCategory", b =>
+                {
+                    b.HasOne("inex.Data.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("family_report_category__user__FK");
+                });
+
+            modelBuilder.Entity("inex.Data.Models.FamilyReportCategoryMapping", b =>
+                {
+                    b.HasOne("inex.Data.Models.FamilyReportCategory", null)
+                        .WithMany("Mappings")
+                        .HasForeignKey("FamilyReportCategoryId", "OwnerUserId")
+                        .HasPrincipalKey("Id", "OwnerUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("family_report_mapping__target_owner__FK");
+
+                    b.HasOne("inex.Data.Models.Category", null)
+                        .WithMany()
+                        .HasForeignKey("SourceCategoryId", "SourceUserId")
+                        .HasPrincipalKey("Id", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("family_report_mapping__source_owner__FK");
                 });
 
             modelBuilder.Entity("inex.Data.Models.InternalTransferRequest", b =>
@@ -1366,6 +1533,11 @@ namespace inex.Data.Migrations
                     b.Navigation("Accounts");
 
                     b.Navigation("Users");
+                });
+
+            modelBuilder.Entity("inex.Data.Models.FamilyReportCategory", b =>
+                {
+                    b.Navigation("Mappings");
                 });
 
             modelBuilder.Entity("inex.Data.Models.Tag", b =>
