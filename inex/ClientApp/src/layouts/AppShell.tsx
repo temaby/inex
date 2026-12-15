@@ -72,7 +72,7 @@ const AppShell = ({ frame, title, subtitle, headerClassName, extra, controls, ch
     );
     const currentPage = location.pathname.slice(1).split("/", 1)[0];
     const supportsLinkedContext = currentPage === "transactions"
-        || currentPage === "dashboard"
+        || location.pathname.replace(/\/+$/, "") === "/dashboard"
         || currentPage === "accounts"
         || currentPage === "categories"
         || currentPage === "budgets"

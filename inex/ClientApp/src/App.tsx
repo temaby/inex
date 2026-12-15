@@ -25,6 +25,7 @@ const Accounts = React.lazy(() => import('./pages/Accounts'));
 const Categories = React.lazy(() => import('./pages/Categories'));
 const Budgets = React.lazy(() => import('./pages/Budgets'));
 const Dashboard = React.lazy(() => import('./pages/Dashboard'));
+const FamilyReportCategories = React.lazy(() => import("./pages/FamilyReportCategories"));
 const Reports = React.lazy(() => import('./pages/Reports'));
 const ReportCategory = React.lazy(() => import("./pages/Reports/ReportCategory"));
 const ReportFinancialOverview = React.lazy(() => import("./pages/Reports/ReportFinancialOverview"));
@@ -50,7 +51,9 @@ const App = () => {
     const familySelected = useAppSelector(s => s.linkedAccount.dashboardFamilySelected);
     const { i18n } = useTranslation();
     const location = useLocation();
-    const isDashboardRoute = location.pathname.replace(/\/+$/, "") === "/dashboard";
+    const routePath = location.pathname.replace(/\/+$/, "");
+    const isDashboardRoute = routePath === "/dashboard";
+    const isFamilyConfigurationRoute = routePath === "/dashboard/family-categories";
     const antdLocale = i18n.language === "ru" ? ruRU : enUS;
 
     useEffect(() => {
@@ -69,10 +72,10 @@ const App = () => {
     const date: Date = useMemo(() => new Date(), []);
 
     useEffect(() => {
-        if (familySelected && !isDashboardRoute) {
+        if (familySelected && !isDashboardRoute && !isFamilyConfigurationRoute) {
             dispatch(linkedAccountActions.selectLinkedUser(null));
         }
-    }, [dispatch, familySelected, isDashboardRoute]);
+    }, [dispatch, familySelected, isDashboardRoute, isFamilyConfigurationRoute]);
 
     /**
      * On every page load, attempt to restore the session from the httpOnly
@@ -92,11 +95,12 @@ const App = () => {
      */
     useEffect(() => {
         if (!accessToken || location.pathname === "/transactions"
+            || isFamilyConfigurationRoute
             || (familySelected && isDashboardRoute)) return;
         const currentPage = location.pathname.slice(1).split("/", 1)[0];
         const supportsLinkedContext = currentPage === "accounts" || currentPage === "categories";
         dispatch(fetchRatesForDate(date, supportsLinkedContext ? selectedLinkedUserId : null));
-    }, [accessToken, date, dispatch, familySelected, isDashboardRoute, location.pathname, selectedLinkedUserId]);
+    }, [accessToken, date, dispatch, familySelected, isDashboardRoute, isFamilyConfigurationRoute, location.pathname, selectedLinkedUserId]);
 
     useEffect(() => {
         if (!accessToken || !userId) return;
@@ -118,6 +122,7 @@ const App = () => {
             <Route element={<ProtectedRoute />}>
                 <Route path="/" element={<Navigate replace to="/dashboard" />} />
                 <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/dashboard/family-categories" element={<FamilyReportCategories />} />
                 <Route path="/transactions" element={<Transactions />} />
                 <Route path="/accounts" element={<Accounts />} />
                 <Route path="/categories" element={<Categories />} />

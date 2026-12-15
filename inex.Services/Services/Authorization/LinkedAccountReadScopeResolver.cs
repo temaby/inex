@@ -20,11 +20,8 @@ public sealed class LinkedAccountReadScopeResolver : ILinkedAccountReadScopeReso
             return authenticatedUserId;
         }
 
-        bool canRead = _unitOfWork.UserAccountLinkRepository
-            .Get(true, link => link.MasterUserId == authenticatedUserId
-                && link.LinkedUserId == linkedUserId.Value
-                && link.Status == UserAccountLinkStatus.Active)
-            .Any();
+        bool canRead = ActiveLinks(_unitOfWork, authenticatedUserId)
+            .Any(link => link.LinkedUserId == linkedUserId.Value);
 
         if (!canRead)
         {
@@ -33,4 +30,8 @@ public sealed class LinkedAccountReadScopeResolver : ILinkedAccountReadScopeReso
 
         return linkedUserId.Value;
     }
+
+    internal static IQueryable<UserAccountLink> ActiveLinks(IInExUnitOfWork unitOfWork, int masterUserId) =>
+        unitOfWork.UserAccountLinkRepository.Get(true,
+            link => link.MasterUserId == masterUserId && link.Status == UserAccountLinkStatus.Active);
 }

@@ -152,7 +152,7 @@
 }
 
 @media (max-width: 700px) {
-  .family-dashboard-header .visual-dashboard-actions { flex-wrap: nowrap; gap: var(--space-1); }
+  .family-dashboard-header .visual-dashboard-actions { gap: var(--space-1); }
   .family-dashboard-header .visual-dashboard-actions button,
   .family-dashboard-header .visual-dashboard-month-picker { min-block-size: 40px; }
   .family-dashboard-header .visual-dashboard-month-picker { inline-size: 145px; }

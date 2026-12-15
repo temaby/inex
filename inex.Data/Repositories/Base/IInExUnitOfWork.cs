@@ -10,6 +10,8 @@ public interface IInExUnitOfWork : IUnitOfWork
     IRepository<AppUser> UserRepository { get; }
     IRepository<UserAccountLink> UserAccountLinkRepository { get; }
     IEditableRepository<Category> CategoryRepository { get; }
+    IEditableRepository<FamilyReportCategory> FamilyReportCategoryRepository { get; }
+    IEditableRepository<FamilyReportCategoryMapping> FamilyReportCategoryMappingRepository { get; }
     IEditableRepository<Budget> BudgetRepository { get; }
     IEditableRepository<Account> AccountRepository { get; }
     IEditableRepository<Tag> TagRepository { get; }

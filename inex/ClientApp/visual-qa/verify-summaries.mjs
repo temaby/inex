@@ -33,6 +33,15 @@ const canonicalSummaries = [
     ],
   },
   {
+    folder: "family-report-categories",
+    page: "family-report-categories",
+    routes: ["/dashboard/family-categories"],
+    screenshots: [
+      "list-1440.png", "list-1024.png", "list-390.png", "list-360.png",
+      "edit-1440.png", "picker-390.png", "branch-390.png", "edit-ru-360.png",
+    ],
+  },
+  {
     folder: "visual-dashboard",
     page: "visual-dashboard",
     routes: ["/", "/dashboard", "/dashboard?month=2026-03&keep=1", "/profile"],

@@ -409,3 +409,15 @@ The comparison tooltip shows the existing reference period in English and Russia
 | Financial Overview comparison in Russian, 360px | [Screenshot](../../implementation/visual-qa/report-page-layouts/before-overview-comparison-360.png) | [Screenshot](../../implementation/visual-qa/report-page-layouts/after-overview-comparison-360.png) |
 
 Run `npm run visual-qa:reports` to reproduce the fixture checks. [Comparison off at 360px](../../implementation/visual-qa/report-page-layouts/after-overview-360.png) · [Cross-year tooltip at 360px](../../implementation/visual-qa/report-page-layouts/after-overview-cross-year-360.png)
+
+## 2026-12-15 — Family report categories
+
+The fixture checks passed at 1440, 1024, 390, and 360 px. They cover the grouped list, effective coverage, unmapped categories, the shared Drawer in English and Russian, participant selection, full-path search, inherited coverage, and adding a branch. [QA summary](../../implementation/visual-qa/family-report-categories/qa-summary.json)
+
+| View | Evidence |
+| --- | --- |
+| Category list, 1440 px | [Screenshot](../../implementation/visual-qa/family-report-categories/list-1440.png) |
+| Picker, 390 px | [Screenshot](../../implementation/visual-qa/family-report-categories/picker-390.png) |
+| Editor in Russian, 360 px | [Screenshot](../../implementation/visual-qa/family-report-categories/edit-ru-360.png) |
+
+Run `npm run visual-qa:family-report-categories` from `inex/ClientApp`.

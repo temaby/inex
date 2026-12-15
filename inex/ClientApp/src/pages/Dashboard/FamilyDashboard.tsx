@@ -3,6 +3,7 @@ import { DatePicker, Popover, Spin } from "antd";
 import dayjs from "dayjs";
 import { ChevronLeft, ChevronRight, CircleHelp, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 
 import BasicPage from "../../layouts/BasicPage";
 import { InExButton, Num } from "../../components/primitives";
@@ -83,6 +84,7 @@ function FamilyMemberComparison({ data, renderAmount }: {
 
 const FamilyDashboard = () => {
     const { t, i18n } = useTranslation();
+    const navigate = useNavigate();
     const dispatch = useAppDispatch();
     const transferNoteId = useId();
     const [transferNoteOpen, setTransferNoteOpen] = useState(false);
@@ -161,6 +163,9 @@ const FamilyDashboard = () => {
                         }} />
                 </span>
             </Popover>
+            <InExButton kind="ghost" size="sm" onClick={() => navigate("/dashboard/family-categories")}>
+                {t("familyReportCategories.title")}
+            </InExButton>
         </div>
     }>
         <div className="visual-dashboard-workspace family-dashboard" data-qa="family-dashboard" aria-busy={query.isFetching}>
