@@ -14,6 +14,7 @@ const states = [
   { name: "trailing-slash-390", scenario: "trailing-slash", width: 390, routePath: "/dashboard/" },
   { name: "expense-expanded-1440", scenario: "expense-expanded", width: 1440 },
   { name: "expense-expanded-360", scenario: "expense-expanded", width: 360 },
+  { name: "unmapped-only-390", scenario: "unmapped-only", width: 390 },
   { name: "many-members-1024", scenario: "many-members", width: 1024 },
   { name: "many-members-360", scenario: "many-members", width: 360 },
   { name: "expense-only-360", scenario: "expense-only", width: 360 },
@@ -68,10 +69,44 @@ function familyFixture(scenario, month) {
       ? [category(200, salary, participant.totals.income - 0.01), category(201, russian ? "Проценты" : "Interest", 0.01)]
       : [category(200, salary, participant.totals.income)];
   }).sort((left, right) => right.amount - left.amount);
+  const consolidate = (income, sources) => {
+    const names = income ? (russian ? ["Зарплата", "Проценты"] : ["Salary", "Interest"])
+      : (russian ? ["Продукты и повседневные покупки", "Транспорт", "Жильё"] : ["Groceries", "Transport", "Housing"]);
+    const groups = new Map();
+    const add = (source, categoryId, name) => {
+      if (!groups.has(categoryId)) groups.set(categoryId, { categoryId, name, amount: 0, participants: [] });
+      const category = groups.get(categoryId);
+      category.amount += source.amount;
+      let contribution = category.participants.find(({ userId }) => userId === source.userId);
+      if (!contribution) {
+        contribution = { userId: source.userId, amount: 0, sourceCategories: categoryId === null ? [] : null };
+        category.participants.push(contribution);
+      }
+      contribution.amount += source.amount;
+      contribution.sourceCategories?.push({ categoryId: source.categoryId, path: source.path, amount: source.amount });
+    };
+    for (const source of sources) {
+      const index = source.categoryId - (income ? 200 : 100);
+      if (scenario === "unmapped-only" || !names[index]) {
+        add({ ...source, path: russian ? "Покупки → Товары для дома и повседневного использования" : "Shopping → Household supplies" }, null, null);
+      } else if (!income && index === 1 && source.userId === 1) {
+        add({ ...source, amount: source.amount - 36 }, index + 1, names[index]);
+        for (let amount = 1; amount <= 8; amount++) {
+          add({ ...source, amount }, 20 + amount, russian ? `Расходы ${amount}` : `Expense ${amount}`);
+        }
+      } else {
+        add(source, index + 1, names[index]);
+      }
+    }
+    return [...groups.values()].sort((first, second) => second.amount - first.amount);
+  };
+  const incomeCategories = categories(true);
+  const expenseCategories = categories(false);
   const result = {
     year: 2026, month, currency: scenario === "expense-only" ? "PLN" : "USD", balanceDate: "2026-04-30T00:00:00Z",
     totals: totals(participants.reduce((sum, p) => sum + p.totals.balance, 0), participants.reduce((sum, p) => sum + p.totals.income, 0), participants.reduce((sum, p) => sum + p.totals.expenses, 0)),
-    participants, incomeCategories: categories(true), expenseCategories: categories(false), missingRates: [],
+    participants, incomeCategories, expenseCategories, missingRates: [],
+    consolidatedIncomeCategories: consolidate(true, incomeCategories), consolidatedExpenseCategories: consolidate(false, expenseCategories),
   };
   if (scenario === "balance-missing") {
     result.totals.balance = null;
@@ -85,6 +120,7 @@ function familyFixture(scenario, month) {
       value.income = null; value.expenses = null; value.surplus = null; value.cashFlowComplete = false;
     }
     result.incomeCategories = null; result.expenseCategories = null;
+    result.consolidatedIncomeCategories = null; result.consolidatedExpenseCategories = null;
     result.missingRates = [{ scope: "cashFlow", currency: "EUR", date: "2026-04-03T00:00:00" }];
   }
   return result;
@@ -164,10 +200,30 @@ async function applyInteraction(client, state) {
     await waitFor(client, "location.search.includes('month=2026-02') && Boolean(document.querySelector('[data-qa=family-summary]'))");
     await evaluate(client, "document.querySelector('[data-qa=family-month-next]').click()");
     await waitFor(client, "location.search.includes('month=2026-03') && Boolean(document.querySelector('[data-qa=family-summary]'))");
-  } else if (state.scenario === "expense-expanded") {
-    await evaluate(client, "document.querySelector('[data-qa=visual-expenses] [data-qa=distribution-expand]').focus()");
-    await pressEnter(client);
-    await waitFor(client, "document.querySelector('[data-qa=visual-expenses] [data-qa=distribution-expand]')?.getAttribute('aria-expanded') === 'true'");
+  } else if (["expense-expanded", "russian", "unmapped-only"].includes(state.scenario)) {
+    if (state.width <= 390) {
+      const point = await evaluate(client, `(() => {
+        const row = document.querySelector('[data-qa=visual-expenses] .family-category-row');
+        row.scrollIntoView({ block: 'center' });
+        const { x, y, width, height } = row.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      })()`);
+      await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else {
+      await evaluate(client, "document.querySelector('[data-qa=visual-expenses] .family-category-row').focus()");
+      await pressEnter(client);
+    }
+    await waitFor(client, "document.querySelector('[data-qa=visual-expenses] .family-category-row')?.getAttribute('aria-expanded') === 'true'");
+    if (state.scenario !== "unmapped-only") {
+      await evaluate(client, `(() => {
+        document.querySelector('[data-qa=visual-expenses] [data-distribution-key="unmapped"] > button').click();
+        document.querySelector('[data-qa=visual-expenses] [data-distribution-key="other"] > button').click();
+      })()`);
+      await waitFor(client, "Boolean(document.querySelector('[data-qa=visual-expenses] .family-category-members button'))");
+      await evaluate(client, "document.querySelector('[data-qa=visual-expenses] .family-category-members button').click()");
+    }
+    await evaluate(client, "document.querySelector('[data-qa=visual-income] .family-category-row').click()");
   } else if (state.scenario === "transfer-help-keyboard" || state.scenario === "transfer-help-touch") {
     if (state.scenario === "transfer-help-keyboard") {
       await evaluate(client, "document.querySelector('[data-qa=family-transfer-info]').focus()");
@@ -219,13 +275,23 @@ async function collectMetrics(client, state) {
     const expenseLegendBounds = bounds(expense?.querySelector('.visual-dashboard-legend'));
     const distributionsSideBySide = Boolean(expense && income && Math.abs(expenseBounds.top - incomeBounds.top) < 2);
     const expenseShare = distributionsSideBySide ? expenseBounds.width / (expenseBounds.width + incomeBounds.width) : null;
-    const legend = (panel) => [...(panel?.querySelectorAll('[data-distribution-key]') ?? [])].map((row) => ({
+    const legendRows = (rows) => [...rows].map((row) => ({
       key: row.dataset.distributionKey,
-      category: row.querySelector('.visual-dashboard-legend__name')?.textContent,
-      owner: row.querySelector('.visual-dashboard-legend__participant')?.textContent,
-      share: row.querySelector('.visual-dashboard-legend__percentage')?.textContent,
-      amount: row.querySelector('.visual-dashboard-legend__amount [role=text]')?.getAttribute('aria-label'),
+      category: row.querySelector(':scope > button .visual-dashboard-legend__name')?.textContent,
+      share: row.querySelector(':scope > button .visual-dashboard-legend__percentage')?.textContent,
+      amount: row.querySelector(':scope > button .visual-dashboard-legend__amount [role=text]')?.getAttribute('aria-label'),
+      expanded: row.querySelector(':scope > button')?.getAttribute('aria-expanded') === 'true',
+      breakdown: [...row.querySelectorAll(':scope > div > .family-category-contributions > li')].map((entry) => ({
+        name: entry.querySelector('.family-category-contribution__name')?.textContent,
+        share: entry.querySelector('.visual-dashboard-legend__percentage')?.textContent,
+        amount: entry.querySelector('.visual-dashboard-legend__amount [role=text]')?.getAttribute('aria-label'),
+        sources: [...entry.querySelectorAll('.family-category-sources > li')].map((source) => ({
+          path: source.querySelector('.family-category-source__path')?.textContent,
+          amount: source.querySelector('.visual-dashboard-legend__amount [role=text]')?.getAttribute('aria-label'),
+        })),
+      })),
     }));
+    const legend = (panel) => legendRows(panel?.querySelectorAll('.visual-dashboard-legend--readonly > li') ?? []);
     const participants = node('family-participants');
     const table = participants?.querySelector('table');
     const tableContainer = table?.parentElement;
@@ -265,7 +331,12 @@ async function collectMetrics(client, state) {
       incomeDonutVisible: Boolean(income?.querySelector('.recharts-sector')),
       repeatedIncomeTotal: Boolean(node('visual-income-total', income)),
       expenseLegend: legend(expense),
+      expenseOtherMembers: legendRows(expense?.querySelectorAll('.family-category-members > li') ?? []),
       incomeLegend: legend(income),
+      legendOverflows: [expense, income].some((panel) => [...(panel?.querySelectorAll('.family-category-row, .family-category-details') ?? [])]
+        .some((element) => element.scrollWidth > element.clientWidth + 1)),
+      legendTargetsFit: [expense, income].every((panel) => [...(panel?.querySelectorAll('.family-category-row') ?? [])]
+        .every((element) => bounds(element).height >= 44)),
       tableVisible,
       tableHeadings,
       tableRows: tableVisible ? table.querySelectorAll('tbody tr').length : 0,
@@ -328,24 +399,58 @@ function collectAdditionalFailures(results) {
     if (state.scenario === "month-boundary" && !state.requestLog.some((route) => route.startsWith('GET /reports/family?') && route.includes('month=4'))) failures.push(`${state.name}: family requested a future UTC month`);
     if (state.scenario === "balance-missing" && (state.balanceAvailable || !state.flowAvailable)) failures.push(`${state.name}: balance completeness not independent`);
     if (state.scenario === "flow-missing" && (!state.balanceAvailable || state.flowAvailable)) failures.push(`${state.name}: cash-flow completeness not independent`);
-    if (Boolean(expected.expenseCategories?.length) !== state.expenseChartVisible) failures.push(`${state.name}: expense donut and fixture disagree`);
-    if (state.incomeDonutVisible || state.repeatedIncomeTotal || state.incomeStackSegments !== (expected.incomeCategories?.length ?? 0)) {
+    const expenseCategories = expected.consolidatedExpenseCategories ?? [];
+    const incomeCategories = expected.consolidatedIncomeCategories ?? [];
+    if (Boolean(expenseCategories.length) !== state.expenseChartVisible) failures.push(`${state.name}: expense donut and fixture disagree`);
+    if (state.incomeDonutVisible || state.repeatedIncomeTotal || state.incomeStackSegments !== incomeCategories.length) {
       failures.push(`${state.name}: expected only an income stack with one segment per category`);
     }
-    const expectedExpenseRows = state.scenario === "expense-expanded" ? expected.expenseCategories : expected.expenseCategories?.slice(0, 8);
+    const unmapped = expenseCategories.find(({ categoryId }) => categoryId === null);
+    const visibleCount = unmapped ? 7 : 8;
+    const mappedExpenses = expenseCategories.filter(({ categoryId }) => categoryId !== null);
+    const expectedExpenseRows = expenseCategories.length > 8 ? expenseCategories.filter((category) =>
+      category === unmapped || mappedExpenses.indexOf(category) < visibleCount) : expenseCategories;
+    const otherMembers = mappedExpenses.slice(visibleCount);
+    if (otherMembers.length) expectedExpenseRows.push({
+      key: "other", name: locale === "ru" ? "Остальные категории" : "Other categories",
+      amount: otherMembers.reduce((sum, category) => sum + category.amount, 0), participants: [],
+    });
+    const matchesShare = (text, share) => {
+      const formattedShare = normalizeSpaces(shareFormatter.format(Math.max(share, 0.001)));
+      return normalizeSpaces(text)?.includes(formattedShare) && (share >= 0.001 || text.includes("<"));
+    };
+    const matchesRows = (actual, categories, total) => actual.length === categories.length && actual.every((row, index) => {
+      const category = categories[index];
+      const key = category.key ?? (category.categoryId === null ? "unmapped" : `family:${category.categoryId}`);
+      const name = category.name ?? (locale === "ru" ? "Без семейной категории" : "No family category");
+      if (row.key !== key || row.category !== name || !normalizeSpaces(row.amount)?.includes(formattedAmount(category.amount))
+        || !matchesShare(row.share, category.amount / total)) return false;
+      if (!row.expanded) return row.breakdown.length === 0;
+      return row.breakdown.length === category.participants.length && category.participants.every((contribution) => {
+        const name = expected.participants.find(({ userId }) => userId === contribution.userId).username;
+        const entry = row.breakdown.find((participant) => participant.name === name);
+        const sources = contribution.sourceCategories ?? [];
+        return entry && normalizeSpaces(entry.amount)?.includes(formattedAmount(contribution.amount))
+          && matchesShare(entry.share, contribution.amount / category.amount)
+          && entry.sources.length === sources.length && sources.every((source) => entry.sources.some((rendered) =>
+            source.path === rendered.path && normalizeSpaces(rendered.amount)?.includes(formattedAmount(source.amount))));
+      });
+    });
     for (const [actual, categories, total, kind] of [
-      [state.expenseLegend, expectedExpenseRows ?? [], expected.totals.expenses, "expense"],
-      [state.incomeLegend, expected.incomeCategories ?? [], expected.totals.income, "income"],
+      [state.expenseLegend, expectedExpenseRows, expected.totals.expenses, "expense"],
+      [state.incomeLegend, incomeCategories, expected.totals.income, "income"],
     ]) {
-      if (actual.length !== categories.length || actual.some((row, index) => {
-        const category = categories[index];
-        const share = category.amount / total;
-        const formattedShare = normalizeSpaces(shareFormatter.format(Math.max(share, 0.001)));
-        return row.key !== `${category.userId}:${category.categoryId}`
-          || !row.category?.includes(category.path) || !row.owner?.includes(category.username)
-          || !normalizeSpaces(row.amount)?.includes(formattedAmount(category.amount))
-          || !normalizeSpaces(row.share)?.includes(formattedShare) || (share < 0.001 && !row.share.includes("<"));
-      })) failures.push(`${state.name}: ${kind} legend lost category identity, owner, amount, share or order`);
+      if (!matchesRows(actual, categories, total)) failures.push(`${state.name}: ${kind} legend lost category identity, owner, amount, share or order`);
+    }
+    if (state.legendOverflows || !state.legendTargetsFit) failures.push(`${state.name}: category names, amounts or touch targets do not fit`);
+    if (["expense-expanded", "russian"].includes(state.scenario)
+      && (!matchesRows(state.expenseOtherMembers, otherMembers, expected.totals.expenses)
+        || !state.expenseOtherMembers[0]?.breakdown.length || !state.expenseLegend.find(({ key }) => key === "unmapped")?.breakdown.length
+        || !state.expenseLegend[0]?.breakdown.length || !state.incomeLegend[0]?.breakdown.length)) {
+      failures.push(`${state.name}: mapped, unmapped, and Other categories must expose participant details`);
+    }
+    if (state.scenario === "unmapped-only" && (!state.expenseLegend[0]?.breakdown.length || !state.incomeLegend[0]?.breakdown.length)) {
+      failures.push(`${state.name}: both fallback buckets must expose source categories`);
     }
     if (state.scenario === "populated" && state.viewport.width >= 1280
       && (!state.expenseChartAlongsideLegend || !(state.expenseShare >= 0.6 && state.expenseShare <= 0.7) || !state.independentDistributionHeights)) {

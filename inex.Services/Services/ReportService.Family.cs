@@ -5,6 +5,7 @@ using inex.Services.Models.Enums;
 using inex.Services.Models.Records.Category;
 using inex.Services.Models.Records.ExchangeRate;
 using inex.Services.Models.Records.Report;
+using Microsoft.EntityFrameworkCore;
 
 namespace inex.Services.Services;
 
@@ -134,10 +135,64 @@ public partial class ReportService
             allCashFlowsComplete ? participants.Sum(participant => participant.Totals.Expenses.GetValueOrDefault()) : null,
             allCashFlowsComplete ? participants.Sum(participant => participant.Totals.Surplus.GetValueOrDefault()) : null,
             allBalancesComplete, allCashFlowsComplete);
+        IReadOnlyList<FamilyReportCategorySummary>? consolidatedIncome = null;
+        IReadOnlyList<FamilyReportCategorySummary>? consolidatedExpenses = null;
+        if (allCashFlowsComplete)
+        {
+            (consolidatedIncome, consolidatedExpenses) = await ConsolidateFamilyCategories(
+                userId, participantIds, incomeCategories, expenseCategories, ct);
+        }
+
         return new(reportYear, reportMonth, currency, today, totals, participants,
             allCashFlowsComplete ? incomeCategories.OrderByDescending(category => category.Amount).ThenBy(category => category.UserId).ThenBy(category => category.CategoryId).ToArray() : null,
             allCashFlowsComplete ? expenseCategories.OrderByDescending(category => category.Amount).ThenBy(category => category.UserId).ThenBy(category => category.CategoryId).ToArray() : null,
-            missingRates.OrderBy(rate => rate.Scope, StringComparer.Ordinal).ThenBy(rate => rate.Currency, StringComparer.Ordinal).ThenBy(rate => rate.Date).ToArray());
+            missingRates.OrderBy(rate => rate.Scope, StringComparer.Ordinal).ThenBy(rate => rate.Currency, StringComparer.Ordinal).ThenBy(rate => rate.Date).ToArray())
+        {
+            ConsolidatedIncomeCategories = consolidatedIncome,
+            ConsolidatedExpenseCategories = consolidatedExpenses,
+        };
+    }
+
+    private async Task<(IReadOnlyList<FamilyReportCategorySummary> Income, IReadOnlyList<FamilyReportCategorySummary> Expenses)>
+        ConsolidateFamilyCategories(int userId, int[] participantIds, List<FamilyCategoryResponse> income,
+            List<FamilyCategoryResponse> expenses, CancellationToken ct)
+    {
+        int[] contributingUsers = income.Concat(expenses).Select(category => category.UserId).Distinct().ToArray();
+        if (contributingUsers.Length == 0) return ([], []);
+
+        var mappings = await DbInEx.FamilyReportCategoryRepository.Get(true,
+                category => category.OwnerUserId == userId && category.IsActive)
+            .SelectMany(category => category.Mappings.Where(mapping => mapping.OwnerUserId == userId
+                    && participantIds.Contains(mapping.SourceUserId) && contributingUsers.Contains(mapping.SourceUserId)),
+                (category, mapping) => new
+                {
+                    category.Name,
+                    Assignment = new FamilyReportCategoryAssignment(mapping.SourceUserId,
+                        mapping.SourceCategoryId, category.Id, category.Type, category.IsActive, mapping.IncludeDescendants),
+                })
+            .ToListAsync(ct);
+        var mappedUsers = mappings.Select(mapping => mapping.Assignment.SourceUserId).ToHashSet();
+        var sources = mappedUsers.Count == 0 ? [] : await FamilyReportCategoryService.QuerySources(DbInEx, mappedUsers).ToListAsync(ct);
+        var resolver = new FamilyReportCategoryResolver(sources, mappings.Select(mapping => mapping.Assignment));
+        var names = mappings.GroupBy(mapping => mapping.Assignment.FamilyCategoryId)
+            .ToDictionary(group => group.Key, group => group.First().Name);
+
+        return (Group(income, FamilyReportCategoryType.Income), Group(expenses, FamilyReportCategoryType.Expense));
+
+        FamilyReportCategorySummary[] Group(List<FamilyCategoryResponse> slices, FamilyReportCategoryType type) =>
+            slices.GroupBy(slice => resolver.Resolve(slice.UserId, slice.CategoryId, type))
+                .Select(group =>
+                {
+                    var contributions = group.GroupBy(slice => slice.UserId)
+                        .Select(owner => new FamilyCategoryParticipantSummary(owner.Key, owner.Sum(slice => slice.Amount),
+                            group.Key.HasValue ? null : owner.OrderByDescending(slice => slice.Amount)
+                                .ThenBy(slice => slice.CategoryId)
+                                .Select(slice => new FamilyCategorySourceSummary(slice.CategoryId, slice.Path, slice.Amount)).ToArray()))
+                        .OrderByDescending(owner => owner.Amount).ThenBy(owner => owner.UserId).ToArray();
+                    return new FamilyReportCategorySummary(group.Key, group.Key is int id ? names[id] : null,
+                        contributions.Sum(owner => owner.Amount), contributions);
+                })
+                .OrderByDescending(category => category.Amount).ThenBy(category => category.CategoryId).ToArray();
     }
 
     private static bool TryConvertFamilyAmount(decimal amount, string accountCurrency, DateTime date, string currency,

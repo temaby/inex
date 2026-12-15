@@ -22,7 +22,7 @@ public sealed class FamilyReportCategoryService(IInExUnitOfWork unitOfWork)
         var visibleUsers = users.Select(user => user.Id).ToHashSet();
         var categories = await GetOwnedCategories(userId, true)
             .OrderBy(category => category.SortOrder).ThenBy(category => category.Id).ToListAsync(ct);
-        var sources = await GetSources(visibleUsers).ToListAsync(ct);
+        var sources = await QuerySources(DbInEx, visibleUsers).ToListAsync(ct);
 
         var assignments = categories.SelectMany(category => category.Mappings
             .Where(mapping => visibleUsers.Contains(mapping.SourceUserId))
@@ -164,7 +164,7 @@ public sealed class FamilyReportCategoryService(IInExUnitOfWork unitOfWork)
 
         int[] sourceIds = requestedMappings.Keys.ToArray();
         // Validate the requested (owner, category) pairs against a freshly authorized category population.
-        var sources = await GetSources(visibleUsers, sourceIds).ToDictionaryAsync(source => source.Id, ct);
+        var sources = await QuerySources(DbInEx, visibleUsers, sourceIds).ToDictionaryAsync(source => source.Id, ct);
         foreach (var requested in requestedMappings.Values)
         {
             if (!sources.TryGetValue(requested.SourceCategoryId, out var source) || source.SourceUserId != requested.SourceUserId)
@@ -179,9 +179,10 @@ public sealed class FamilyReportCategoryService(IInExUnitOfWork unitOfWork)
             throw new DomainRuleException("family-category-mapping-conflict", "A source category already has an explicit mapping.");
     }
 
-    private IQueryable<FamilyReportSourceCategory> GetSources(HashSet<int> visibleUsers, int[]? sourceIds = null)
+    internal static IQueryable<FamilyReportSourceCategory> QuerySources(
+        IInExUnitOfWork db, HashSet<int> visibleUsers, int[]? sourceIds = null)
     {
-        var categories = DbInEx.CategoryRepository.Get(true, source => visibleUsers.Contains(source.UserId)
+        var categories = db.CategoryRepository.Get(true, source => visibleUsers.Contains(source.UserId)
             && !source.IsSystem && (source.SystemCode == null || source.SystemCode == string.Empty));
         if (sourceIds is not null)
             categories = categories.Where(source => sourceIds.Contains(source.Id));

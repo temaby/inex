@@ -335,8 +335,10 @@
       "master": "Master account",
       "metric": "Metric",
       "total": "Family total",
-      "showAllCategories": "Show all {{count}} categories",
-      "showFewerCategories": "Show fewer categories",
+      "unmappedCategory": "No family category",
+      "otherCategories": "Other categories",
+      "configureCategories": "Configure categories",
+      "categoryContributions": "Participant contributions",
       "transferNoteLabel": "How family totals handle transfers",
       "transferNote": "Internal transfers are excluded from income and expenses. Balances reflect posted transactions; a transfer awaiting acceptance may appear on only one side."
     }

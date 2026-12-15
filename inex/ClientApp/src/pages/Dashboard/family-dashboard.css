@@ -8,6 +8,14 @@
 .family-dashboard-header .visual-dashboard-month-picker { min-block-size: 34px; }
 .family-dashboard-info-anchor { display: inline-flex; }
 .family-dashboard-transfer-note { max-inline-size: min(320px, calc(100vw - 64px)); }
+.family-dashboard-configure {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 34px;
+  color: var(--fg-2);
+  text-decoration-color: var(--fg-3);
+}
+.family-dashboard-configure:hover { color: var(--fg-1); }
 
 .family-dashboard-loading {
   display: flex;
@@ -71,25 +79,59 @@
 
 .family-dashboard .visual-dashboard-legend--readonly {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) max-content fit-content(36%);
+  grid-template-columns: 25px minmax(0, 1fr) max-content fit-content(36%);
   gap: 0 var(--space-2);
 }
-.family-dashboard .visual-dashboard-legend--readonly > li {
+.family-dashboard .visual-dashboard-legend--readonly li,
+.family-dashboard .visual-dashboard-legend--readonly .family-category-row,
+.family-category-details,
+.family-category-members,
+.family-category-contributions,
+.family-category-sources {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: center;
-  min-block-size: 32px;
-  padding-block: var(--space-2);
+}
+.family-dashboard .visual-dashboard-legend--readonly > li {
   border-block-end: 1px solid var(--border-1);
 }
-.family-dashboard .visual-dashboard-legend__name,
-.family-dashboard .visual-dashboard-legend__amount { font-size: var(--fs-14); }
-.family-dashboard .visual-dashboard-legend__participant {
+.family-dashboard .visual-dashboard-legend--readonly .family-category-row {
+  min-block-size: 44px;
+  padding: var(--space-1) 0;
+  column-gap: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-2);
+  color: var(--fg-1);
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+}
+.family-dashboard .visual-dashboard-legend--readonly .family-category-row:hover,
+.family-dashboard .visual-dashboard-legend--readonly .family-category-row[aria-expanded="true"] { background: var(--bg-muted); }
+.family-category-row:focus-visible { outline: 2px solid var(--income-500); outline-offset: -2px; }
+.family-category-row__markers { display: flex; align-items: center; gap: 2px; color: var(--fg-2); }
+.family-category-row[aria-expanded="true"] .family-category-row__markers > svg { transform: rotate(90deg); }
+.family-category-details[hidden] { display: none; }
+.family-category-members,
+.family-category-contributions,
+.family-category-sources { margin: 0; padding: 0; list-style: none; }
+.family-category-members .visual-dashboard-legend__name { padding-inline-start: var(--space-2); }
+.family-category-contributions { padding-block: var(--space-1); }
+.family-category-contributions > li,
+.family-category-sources > li { padding-block: var(--space-1); }
+.family-category-contribution__name,
+.family-category-source__path {
+  grid-column: 2;
+  overflow-wrap: anywhere;
+  padding-inline-start: var(--space-2);
   color: var(--fg-2);
   font-size: var(--fs-12);
-  font-weight: var(--fw-normal);
 }
+.family-category-source__path { grid-column: 2 / 4; padding-inline-start: var(--space-4); }
+.family-dashboard .visual-dashboard-legend__name,
+.family-dashboard .visual-dashboard-legend__amount { font-size: var(--fs-14); }
 .family-dashboard .visual-dashboard-legend__percentage {
   font-size: var(--fs-12);
   text-align: end;
@@ -100,7 +142,6 @@
   min-width: 0;
 }
 .family-dashboard .visual-dashboard-legend__amount [aria-hidden="true"] { justify-content: flex-end; }
-.family-dashboard .visual-dashboard-readonly-breakdown > button { margin-block-start: var(--space-1); }
 
 .family-dashboard-table-wrap {
   max-inline-size: 100%;
@@ -154,7 +195,8 @@
 @media (max-width: 700px) {
   .family-dashboard-header .visual-dashboard-actions { gap: var(--space-1); }
   .family-dashboard-header .visual-dashboard-actions button,
-  .family-dashboard-header .visual-dashboard-month-picker { min-block-size: 40px; }
+  .family-dashboard-header .visual-dashboard-month-picker,
+  .family-dashboard-configure { min-block-size: 40px; }
   .family-dashboard-header .visual-dashboard-month-picker { inline-size: 145px; }
   .family-dashboard .visual-dashboard-card { padding: var(--space-4); }
   .family-dashboard .visual-dashboard-legend--readonly { column-gap: var(--space-1); }

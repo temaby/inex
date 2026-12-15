@@ -4,9 +4,13 @@ using inex.Data.Repositories;
 using inex.Services.Exceptions;
 using inex.Services.Models.Records.FamilyReportCategory;
 using inex.Services.Services;
+using inex.Services.Services.Base;
+using inex.Tests.Infrastructure;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 using MySqlConnector;
 
 namespace inex.Tests.FamilyReportCategories;
@@ -28,6 +32,13 @@ public sealed class FamilyReportCategoryMySqlTests
     {
         await using var db = CreateContext();
         await db.Database.MigrateAsync();
+        // The account overview migration is not discovered on a fresh EF database.
+        // Match the account schema required by the existing Family Dashboard read path.
+        if (!await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS `Value` FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'account' AND COLUMN_NAME = 'is_favourite'
+            """).AnyAsync())
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE `account` ADD COLUMN `is_favourite` tinyint(1) NOT NULL DEFAULT TRUE");
         var usd = await db.Currencies.FirstAsync();
         string suffix = Guid.NewGuid().ToString("N");
         var master = new AppUser { UserName = $"family-master-{suffix}", CurrencyId = usd.Id };
@@ -39,18 +50,17 @@ public sealed class FamilyReportCategoryMySqlTests
         var child = new Category { UserId = linked.Id, Key = "groceries", Name = "Groceries", ParentCategory = root, IsEnabled = true };
         var removable = new Category { UserId = linked.Id, Key = "pharmacy", Name = "Pharmacy", IsEnabled = true };
         var unassigned = new Category { UserId = linked.Id, Key = "travel", Name = "Travel", IsEnabled = true };
-        db.AddRange(link, child, removable, unassigned);
+        var account = new Account
+        {
+            UserId = linked.Id, CurrencyId = usd.Id, Key = "family-test-account", Name = "Verification account", IsEnabled = true,
+        };
+        db.AddRange(link, child, removable, unassigned, account);
         await db.SaveChangesAsync();
-        const string accountKey = "family-test-account";
-        // The account fixture only needs columns shared by the fresh EF schema and existing deployments.
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO `account` (`user_fk`, `currency_fk`, `key`, `name`, `is_enabled`)
-            VALUES ({linked.Id}, {usd.Id}, {accountKey}, 'Verification account', TRUE)
-            """);
-        int accountId = await db.Database.SqlQuery<int>($"""
-            SELECT `account_pk` AS `Value` FROM `account` WHERE `user_fk` = {linked.Id} AND `key` = {accountKey}
-            """).SingleAsync();
-        db.Transactions.Add(new Transaction { AccountId = accountId, UserId = linked.Id, CategoryId = child.Id, Value = -30 });
+        DateTime postingDate = DateTime.UtcNow.Date;
+        db.Transactions.Add(new Transaction
+        {
+            AccountId = account.Id, UserId = linked.Id, CategoryId = child.Id, Value = -30, Created = postingDate,
+        });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
@@ -64,6 +74,17 @@ public sealed class FamilyReportCategoryMySqlTests
         Assert.True(grocery.HasExpense);
         Assert.Equal(targetId, grocery.EffectiveFamilyCategoryId);
         Assert.Equal(root.Id, grocery.InheritedFromCategoryId);
+        using var factory = new InExWebApplicationFactory();
+        using var mysqlFactory = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<InExDbContext>(_ => CreateContext())));
+        await using var reportScope = mysqlFactory.Services.CreateAsyncScope();
+        var reports = reportScope.ServiceProvider.GetRequiredService<IReportService>();
+        var report = await reports.GetFamilyStatistics(master.Id, postingDate.Year, postingDate.Month);
+        var bucket = Assert.Single(report.ConsolidatedExpenseCategories!);
+        Assert.Equal(targetId, bucket.CategoryId);
+        Assert.Equal(30m, report.Totals.Expenses);
+        Assert.Equal(report.Totals.Expenses, bucket.Amount);
+        Assert.Equal(linked.Id, Assert.Single(bucket.Participants).UserId);
         await Assert.ThrowsAsync<DomainRuleException>(() => service.CreateAsync(
             request with { Name = "Wrong direction", Type = FamilyReportCategoryType.Income, Mappings = [new(linked.Id, child.Id, false)] },
             master.Id, default));

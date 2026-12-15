@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { FamilyCategoryContribution } from "../../model/Report/FamilyStatistics";
 import type { DashboardCategoryMode, DashboardCategorySlice } from "./dashboard-utils";
 
 export function getDistributionCategoryKeys(slices: DashboardCategorySlice[]): string {
@@ -8,7 +9,8 @@ export function getDistributionCategoryKeys(slices: DashboardCategorySlice[]): s
 
 export interface ReadOnlyCategoryDistribution {
     total: number | null;
-    legendLimit?: number;
+    contributions: ReadonlyMap<string, FamilyCategoryContribution[]>;
+    participantNames: ReadonlyMap<number, string>;
 }
 
 interface CategoryDistributionBaseProps {

@@ -50,8 +50,8 @@ export const ExpenseDistribution = ({
     const locale = i18n.language;
     const preciseShare = Boolean(period || readOnly);
     const percentFormatter = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: preciseShare ? 1 : 0 });
-    const percentage = (amount: number) => {
-        const share = periodTotal > 0 ? amount / periodTotal : 0;
+    const percentage = (amount: number, total = periodTotal) => {
+        const share = total > 0 ? amount / total : 0;
         return preciseShare && share > 0 && share < 0.001
             ? t("dashboard.visual.smallShare", { percentage: percentFormatter.format(0.001) })
             : percentFormatter.format(share);
@@ -181,7 +181,7 @@ export const ExpenseDistribution = ({
                             </div>
                         </div>
                         {readOnly ? <ReadOnlyDistributionLegend key={scopeKey} label={t("dashboard.categories.expenseSummary")}
-                            slices={slices} limit={readOnly.legendLimit} currency={baseCurrency} percentage={percentage} color={color} />
+                            slices={slices} distribution={readOnly} currency={baseCurrency} percentage={percentage} color={color} />
                         : <ol aria-label={t("dashboard.categories.expenseSummary")} className="visual-dashboard-legend" ref={legendRef}>
                             {slices.map((slice, index) => (
                                 <li key={slice.key}>
