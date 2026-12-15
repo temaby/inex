@@ -52,8 +52,8 @@ export const IncomeDistribution = ({
     const color = (index: number) => slices[index].color ?? INCOME_COLORS[index % INCOME_COLORS.length];
     const StackSegment = readOnly ? "span" : "button";
     const percentFormatter = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
-    const percentage = (amount: number) => {
-        const share = periodTotal > 0 ? amount / periodTotal : 0;
+    const percentage = (amount: number, denominator = periodTotal) => {
+        const share = denominator > 0 ? amount / denominator : 0;
         return share > 0 && share < 0.001
             ? t("dashboard.visual.smallShare", { percentage: percentFormatter.format(0.001) })
             : percentFormatter.format(share);
@@ -169,8 +169,8 @@ export const IncomeDistribution = ({
                                             </div>
                                         </div>
                                     )}
-                                    {readOnly ? <ReadOnlyDistributionLegend label={t("dashboard.categories.incomeSummary")}
-                                        slices={slices} currency={baseCurrency} percentage={percentage} color={color} />
+                                    {readOnly ? <ReadOnlyDistributionLegend key={scopeKey} label={t("dashboard.categories.incomeSummary")}
+                                        slices={slices} distribution={readOnly} currency={baseCurrency} percentage={percentage} color={color} />
                                     : <ol aria-label={t("dashboard.categories.incomeSummary")} className="visual-dashboard-legend visual-dashboard-income__legend" ref={legend}>
                                         {slices.map((slice, index) => (
                                             <li key={slice.key}>

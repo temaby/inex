@@ -15,6 +15,19 @@ export interface FamilyCategory {
   amount: number;
 }
 
+export interface FamilyCategoryContribution {
+  userId: number;
+  amount: number;
+  sourceCategories?: Array<{ categoryId: number; path: string; amount: number }> | null;
+}
+
+export interface ConsolidatedFamilyCategory {
+  categoryId: number | null;
+  name?: string | null;
+  amount: number;
+  participants: FamilyCategoryContribution[];
+}
+
 export interface FamilyStatistics {
   year: number;
   month: number;
@@ -24,5 +37,7 @@ export interface FamilyStatistics {
   participants: Array<{ userId: number; username: string; isMaster: boolean; totals: FamilyTotals }>;
   incomeCategories: FamilyCategory[] | null;
   expenseCategories: FamilyCategory[] | null;
+  consolidatedIncomeCategories?: ConsolidatedFamilyCategory[] | null;
+  consolidatedExpenseCategories?: ConsolidatedFamilyCategory[] | null;
   missingRates: Array<{ scope: "balance" | "cashFlow"; currency: string; date: string }>;
 }

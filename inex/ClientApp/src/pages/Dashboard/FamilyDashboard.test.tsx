@@ -1,5 +1,6 @@
 import * as React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import type { FamilyStatistics } from "../../model/Report/FamilyStatistics";
 import Dashboard from "../Dashboard";
@@ -7,11 +8,21 @@ import FamilyDashboard from "./FamilyDashboard";
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), personal: vi.fn(), dispatch: vi.fn(), refresh: vi.fn(), links: vi.fn() }));
 const totals = { balance: 1250, income: 900, expenses: 300, surplus: 600, balanceComplete: true, cashFlowComplete: true };
+const contribution = (userId: number, amount: number) => ({ userId, amount, sourceCategories: null });
+const unmapped = { categoryId: null, name: null, amount: 50, participants: [
+    { userId: 1, amount: 20, sourceCategories: [{ categoryId: 3, path: "Home / Other", amount: 20 }] },
+    { userId: 2, amount: 30, sourceCategories: [{ categoryId: 3, path: "Home / Other", amount: 30 }] },
+] };
 const fixture: FamilyStatistics = {
     year: 2026, month: 11, currency: "USD", balanceDate: "2026-11-07", totals,
     participants: [{ userId: 1, username: "Artiom", isMaster: true, totals }, { userId: 2, username: "Anna", isMaster: false, totals }],
     expenseCategories: [{ userId: 1, username: "Artiom", categoryId: 1, path: "Food", amount: 100 }, { userId: 2, username: "Anna", categoryId: 1, path: "Food", amount: 200 }],
     incomeCategories: [], missingRates: [],
+    consolidatedExpenseCategories: [
+        { categoryId: 1, name: "Groceries", amount: 250, participants: [contribution(1, 100), contribution(2, 150)] },
+        unmapped,
+    ],
+    consolidatedIncomeCategories: [{ categoryId: 2, name: "Salary", amount: 900, participants: [contribution(1, 600), contribution(2, 300)] }],
 };
 const state = { auth: { user: { id: 1 } }, linkedAccount: { dashboardFamilySelected: true, linkState: { state: "master", linkedAccounts: [{ id: 2 }] } } };
 vi.mock("../../store/hooks", () => ({ useAppDispatch: () => mocks.dispatch, useAppSelector: (selector: (value: typeof state) => unknown) => selector(state) }));
@@ -43,7 +54,8 @@ const success = (data: FamilyStatistics = fixture) => ({ currentData: data, isFe
 describe("Family dashboard", () => {
     beforeEach(() => { vi.clearAllMocks(); mocks.query.mockReturnValue(success()); });
 
-    it("renders family on the dashboard route without mounting personal reads or ledger links", () => {
+    it("renders consolidated families on the dashboard route without mounting personal reads or ledger links", async () => {
+        const user = userEvent.setup();
         const { container } = mount(<Dashboard />);
         expect(mocks.personal).not.toHaveBeenCalled();
         expect(screen.getByRole("heading", { name: "dashboard.family.title" })).toBeVisible();
@@ -51,12 +63,25 @@ describe("Family dashboard", () => {
         expect(container.querySelector('[data-qa="family-balance-total"]')).toHaveTextContent("1,250.00 USD");
         expect(container.querySelector('[data-qa="family-surplus-total"]')).toHaveTextContent("+600.00 USD");
         const expenses = screen.getByRole("list", { name: "dashboard.categories.expenseSummary" });
-        const [artiom, anna] = within(expenses).getAllByRole("listitem");
-        expect(artiom).toHaveAttribute("data-distribution-key", "1:1");
-        expect(artiom).toHaveTextContent(/Food · Artiom\s*33\.3%\s*100\.00 USD/);
-        expect(anna).toHaveAttribute("data-distribution-key", "2:1");
-        expect(anna).toHaveTextContent(/Food · Anna\s*66\.7%\s*200\.00 USD/);
-        expect(screen.queryByRole("link")).toBeNull();
+        const groceries = within(expenses).getByRole("button", { name: /Groceries/ });
+        expect(groceries).toHaveTextContent(/83\.3%\s*250\.00 USD/);
+        expect(groceries).toHaveAttribute("aria-expanded", "false");
+        expect(within(expenses).queryByText("Food")).toBeNull();
+        expect(within(expenses).queryByText("Artiom")).toBeNull();
+        groceries.focus();
+        await user.keyboard("{Enter}");
+        const details = within(expenses).getByRole("list", { name: "dashboard.family.categoryContributions" });
+        expect(details).toHaveTextContent(/Artiom\s*40%\s*100\.00 USD/);
+        expect(details).toHaveTextContent(/Anna\s*60%\s*150\.00 USD/);
+        await user.keyboard(" ");
+        expect(groceries).toHaveAttribute("aria-expanded", "false");
+        expect(details).not.toBeInTheDocument();
+
+        const income = screen.getByRole("list", { name: "dashboard.categories.incomeSummary" });
+        await user.click(within(income).getByRole("button", { name: /Salary/ }));
+        expect(within(income).getByText("66.7%")).toBeVisible();
+        expect(within(income).getByText("33.3%")).toBeVisible();
+        expect(screen.getByRole("link", { name: "dashboard.family.configureCategories" })).toHaveAttribute("href", "/dashboard/family-categories");
         expect(screen.queryByText("dashboard.addTransaction")).toBeNull();
         expect(mocks.query).toHaveBeenCalledWith(expect.objectContaining({ sessionUserId: 1, membershipKey: "2" }), expect.objectContaining({ refetchOnMountOrArgChange: true }));
     });
@@ -91,23 +116,31 @@ describe("Family dashboard", () => {
         expect(mocks.refresh).toHaveBeenCalledOnce();
     });
 
-    it("keeps all expenses in the donut while the legend expands and collapses", () => {
-        const expenseCategories = Array.from({ length: 10 }, (_, index) => ({
-            userId: 1, username: "Artiom", categoryId: index + 1, path: `Expense ${index + 1}`, amount: 10 - index,
+    it("keeps unmapped expenses separate from Other and expands both levels of detail", () => {
+        const consolidatedExpenseCategories = Array.from({ length: 10 }, (_, index) => ({
+            categoryId: index + 1, name: `Expense ${index + 1}`, amount: 10 - index, participants: [contribution(1, 10 - index)],
         }));
-        mocks.query.mockReturnValue(success({ ...fixture, totals: { ...totals, expenses: 55 }, expenseCategories }));
+        mocks.query.mockReturnValue(success({ ...fixture, totals: { ...totals, expenses: 105 },
+            consolidatedExpenseCategories: [...consolidatedExpenseCategories, unmapped] }));
         mount();
         const chart = screen.getByTestId("pie");
         const legend = screen.getByRole("list", { name: "dashboard.categories.expenseSummary" });
-        const expand = screen.getByRole("button", { name: "dashboard.family.showAllCategories" });
-        expect(chart).toHaveTextContent("1:9,1:10");
-        expect(within(legend).getAllByRole("listitem")).toHaveLength(8);
-        expect(expand).toHaveAttribute("aria-expanded", "false");
+        const expand = within(legend).getByRole("button", { name: /dashboard.family.otherCategories/ });
+        expect(chart).toHaveTextContent("unmapped,family:1,family:2,family:3,family:4,family:5,family:6,family:7,other");
+        expect(expand).toHaveTextContent(/5\.7%\s*6\.00 USD/);
+        expect(within(legend).getAllByRole("listitem")).toHaveLength(9);
         fireEvent.click(expand);
         expect(expand).toHaveAttribute("aria-expanded", "true");
-        expect(within(legend).getAllByRole("listitem")).toHaveLength(10);
+        const grouped = within(legend).getByRole("list", { name: "dashboard.family.otherCategories" });
+        expect(within(grouped).getAllByRole("listitem")).toHaveLength(3);
+        fireEvent.click(within(grouped).getByRole("button", { name: /Expense 10/ }));
+        expect(within(grouped).getByText("100%")).toBeVisible();
         fireEvent.click(expand);
-        expect(within(legend).getAllByRole("listitem")).toHaveLength(8);
+        expect(grouped).not.toBeInTheDocument();
+        fireEvent.click(within(legend).getByRole("button", { name: /dashboard.family.unmappedCategory/ }));
+        const unmappedDetails = within(legend).getByRole("list", { name: "dashboard.family.categoryContributions" });
+        expect(within(unmappedDetails).getAllByText("Home / Other")).toHaveLength(2);
+        expect(unmappedDetails).toHaveTextContent(/Anna\s*60%\s*30\.00 USD\s*Home \/ Other\s*30\.00 USD/);
     });
 
     it.each([1, 2, 5])("compares %i participants with the authoritative family total", (count) => {
@@ -117,7 +150,7 @@ describe("Family dashboard", () => {
         }));
         mocks.query.mockReturnValue(success({ ...fixture, currency: "PLN", participants, totals: {
             ...totals, balance: 777, income: 0, expenses: 42, surplus: -42,
-        } }));
+        }, consolidatedIncomeCategories: [] }));
         const { container } = mount();
         const table = within(screen.getByRole("table", { name: "dashboard.family.participants" }));
         expect(table.getAllByRole("columnheader")).toHaveLength(count + 2);
@@ -131,22 +164,19 @@ describe("Family dashboard", () => {
         expect(screen.getByText("dashboard.visual.incomeEmpty")).toBeInTheDocument();
     });
 
-    it("keeps each income source in the compact distribution, including tiny and zero shares", () => {
-        const incomeCategories = [
-            { userId: 1, username: "Artiom", categoryId: 8, path: "Salary", amount: 999.4 },
-            ...Array.from({ length: 5 }, (_, index) => ({
-                userId: 2, username: "Anna", categoryId: 8 + index, path: "Salary", amount: index === 4 ? 0 : 0.15,
-            })),
+    it("keeps tiny income shares visible in the compact distribution", () => {
+        const consolidatedIncomeCategories = [
+            { categoryId: 8, name: "Salary", amount: 999.85, participants: [contribution(1, 999.85)] },
+            { categoryId: 9, name: "Interest", amount: 0.15, participants: [contribution(2, 0.15)] },
         ];
         mocks.query.mockReturnValue(success({
-            ...fixture, totals: { ...totals, income: 1000, expenses: 0 }, incomeCategories, expenseCategories: [],
+            ...fixture, totals: { ...totals, income: 1000, expenses: 0 }, consolidatedIncomeCategories, consolidatedExpenseCategories: [],
         }));
         const { container } = mount();
         const stack = container.querySelector('[data-qa="visual-income-stack"]');
-        expect(stack?.children).toHaveLength(6);
+        expect(stack?.children).toHaveLength(2);
         expect(Array.from(stack?.children ?? []).reduce((sum, segment) => sum + parseFloat((segment as HTMLElement).style.width), 0)).toBeCloseTo(100);
-        expect(container.querySelector('[data-distribution-key="2:8"]')).toHaveTextContent("dashboard.visual.smallShare");
-        expect(container.querySelector('[data-distribution-key="2:12"]')).toHaveTextContent(/0%\s*0\.00 USD/);
+        expect(container.querySelector('[data-distribution-key="family:9"]')).toHaveTextContent(/dashboard.visual.smallShare\s*0\.15 USD/);
         expect(container.querySelector('[data-qa="visual-income-center"]')).toBeNull();
         expect(screen.getByText("dashboard.visual.expenseEmpty")).toBeInTheDocument();
     });

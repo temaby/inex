@@ -3,11 +3,11 @@ import { DatePicker, Popover, Spin } from "antd";
 import dayjs from "dayjs";
 import { ChevronLeft, ChevronRight, CircleHelp, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import BasicPage from "../../layouts/BasicPage";
 import { InExButton, Num } from "../../components/primitives";
-import type { FamilyCategory, FamilyStatistics, FamilyTotals } from "../../model/Report/FamilyStatistics";
+import type { ConsolidatedFamilyCategory, FamilyStatistics, FamilyTotals } from "../../model/Report/FamilyStatistics";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import { useGetFamilyStatisticsQuery } from "../../store/report/report-api";
 import { linkedAccountActions } from "../../store/linkedAccount/linked-account-slice";
@@ -15,7 +15,7 @@ import { fetchLinkedAccountContext } from "../../store/linkedAccount/linked-acco
 import ReportSummaryMetrics from "../Reports/ReportSummaryMetrics";
 import { ExpenseDistribution } from "./ExpenseDistribution";
 import { IncomeDistribution } from "./IncomeDistribution";
-import type { DashboardCategorySlice } from "./dashboard-utils";
+import { rankDashboardCategorySlices, type DashboardCategorySlice } from "./dashboard-utils";
 import { isSupportedDashboardMonth, useDashboardMonth } from "./useDashboardMonth";
 import "./family-dashboard.css";
 
@@ -23,18 +23,25 @@ const COLORS = ["#d87366", "#e8a15b", "#9c89ca", "#739fc6", "#d9ac50", "#319b88"
 const metricKeys = ["balance", "income", "expenses", "surplus"] as const;
 type MetricKey = typeof metricKeys[number];
 
-function categorySlices(categories: FamilyCategory[] | null): DashboardCategorySlice[] {
-    return (categories ?? []).map((category, index) => ({
-        key: `${category.userId}:${category.categoryId}`,
+const categoryKey = (id: number | null) => id === null ? "unmapped" : `family:${id}`;
+
+function categorySlices(categories: ConsolidatedFamilyCategory[], unmappedLabel: string, otherLabel?: string): DashboardCategorySlice[] {
+    const slices: DashboardCategorySlice[] = categories.map((category, index) => ({
+        key: categoryKey(category.categoryId),
         id: category.categoryId,
-        label: category.path,
-        participant: category.username,
-        color: COLORS[index % COLORS.length],
+        label: category.name ?? unmappedLabel,
+        color: category.categoryId === null ? "var(--fg-3)" : COLORS[index % COLORS.length],
         amount: category.amount,
-        categoryIds: [category.categoryId],
+        categoryIds: category.categoryId === null ? [] : [category.categoryId],
         parentId: null,
         isOther: false,
     }));
+
+    if (!otherLabel) return slices;
+    const unmapped = slices.find((slice) => slice.id === null);
+    const ranked = rankDashboardCategorySlices(slices.filter((slice) => slice.id !== null), otherLabel, unmapped ? 7 : 8);
+    if (unmapped) ranked.push(unmapped);
+    return ranked.sort((left, right) => Number(left.isOther) - Number(right.isOther) || right.amount - left.amount);
 }
 
 function FamilyMemberComparison({ data, renderAmount }: {
@@ -84,7 +91,6 @@ function FamilyMemberComparison({ data, renderAmount }: {
 
 const FamilyDashboard = () => {
     const { t, i18n } = useTranslation();
-    const navigate = useNavigate();
     const dispatch = useAppDispatch();
     const transferNoteId = useId();
     const [transferNoteOpen, setTransferNoteOpen] = useState(false);
@@ -139,6 +145,16 @@ const FamilyDashboard = () => {
         missingRates: [],
         unavailable: () => <div className="visual-dashboard-state">{t("dashboard.family.unavailable")}</div>,
     };
+    const income = data?.consolidatedIncomeCategories ?? [];
+    const expenses = data?.consolidatedExpenseCategories ?? [];
+    const participantNames = new Map(data?.participants.map((participant) => [participant.userId, participant.username]));
+    const distribution = (categories: ConsolidatedFamilyCategory[], total: number | null) => ({
+        total, participantNames,
+        contributions: new Map(categories.map((category) => [categoryKey(category.categoryId), category.participants])),
+    });
+    const unmappedLabel = t("dashboard.family.unmappedCategory");
+    const showConfigure = !query.isError
+        && data?.participants.some((participant) => participant.userId === userId && participant.isMaster);
 
     return <BasicPage title={t("dashboard.family.title")} subtitle={t("dashboard.family.readOnly")} frame="management" headerClassName="family-dashboard-header" extra={
         <div className="visual-dashboard-actions">
@@ -163,9 +179,9 @@ const FamilyDashboard = () => {
                         }} />
                 </span>
             </Popover>
-            <InExButton kind="ghost" size="sm" onClick={() => navigate("/dashboard/family-categories")}>
-                {t("familyReportCategories.title")}
-            </InExButton>
+            {showConfigure && <Link className="family-dashboard-configure" to="/dashboard/family-categories">
+                {t("dashboard.family.configureCategories")}
+            </Link>}
         </div>
     }>
         <div className="visual-dashboard-workspace family-dashboard" data-qa="family-dashboard" aria-busy={query.isFetching}>
@@ -187,10 +203,10 @@ const FamilyDashboard = () => {
                         {!data.totals.balanceComplete && missing("balance")}
                         {!data.totals.cashFlowComplete && missing("cashFlow")}
                         <div className="family-dashboard-categories">
-                            <ExpenseDistribution {...distributionState} slices={categorySlices(data.expenseCategories)}
-                                readOnly={{ total: data.totals.cashFlowComplete ? data.totals.expenses : null, legendLimit: 8 }} scopeKey={selectedMonth} />
-                            <IncomeDistribution {...distributionState} slices={categorySlices(data.incomeCategories)}
-                                readOnly={{ total: data.totals.cashFlowComplete ? data.totals.income : null }} variant="compact" />
+                            <ExpenseDistribution {...distributionState} slices={categorySlices(expenses, unmappedLabel, t("dashboard.family.otherCategories"))}
+                                readOnly={distribution(expenses, data.totals.cashFlowComplete ? data.totals.expenses : null)} scopeKey={selectedMonth} />
+                            <IncomeDistribution {...distributionState} slices={categorySlices(income, unmappedLabel)}
+                                readOnly={distribution(income, data.totals.cashFlowComplete ? data.totals.income : null)} scopeKey={selectedMonth} variant="compact" />
                         </div>
                         <FamilyMemberComparison data={data} renderAmount={amount} />
                     </>}

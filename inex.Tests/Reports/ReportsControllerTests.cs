@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 using inex.Data;
 using inex.Data.Models;
+using inex.Services.Models.Records.Base;
+using inex.Services.Models.Records.FamilyReportCategory;
 using inex.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,6 +63,14 @@ public class ReportsControllerTests : IClassFixture<InExWebApplicationFactory>
         await CreateInternalTransferAsync(linked, linkedAccount, historicalDate, 70m, "incoming");
         await EnableTransferAccountingAsync(linked);
         await CreateTransactionAsync(unrelated, unrelatedAccount, unrelatedCategory, historicalDate, 999m);
+        const string configuration = "/api/family-report-categories";
+        var unauthorizedMapping = new CreateFamilyReportCategoryRequest("Unrelated", FamilyReportCategoryType.Income, 0,
+            true, [new(unrelatedId, unrelatedCategory, false)]);
+        await AssertGenericNotFound(await master.PostAsJsonAsync(configuration, unauthorizedMapping));
+        var mapped = await master.PostAsJsonAsync(configuration, new CreateFamilyReportCategoryRequest(
+            "Groceries", FamilyReportCategoryType.Expense, 0, true, [new(linkedId, linkedCategory, false)]));
+        Assert.Equal(HttpStatusCode.Created, mapped.StatusCode);
+        int familyCategoryId = (await mapped.Content.ReadFromJsonAsync<CreatedResponse>())!.Id;
 
         var response = await master.GetAsync($"/api/reports/family?year={historicalDate.Year}&month={historicalDate.Month}&linkedUserId={unrelatedId}&linkedUserIds={unrelatedId}&userId={unrelatedId}&currency=EUR");
 
@@ -76,6 +86,21 @@ public class ReportsControllerTests : IClassFixture<InExWebApplicationFactory>
         var participants = body.GetProperty("participants").EnumerateArray().ToArray();
         Assert.Equal(new[] { masterId, linkedId }.Order(), participants.Select(item => item.GetProperty("userId").GetInt32()).Order());
         Assert.Equal(linkedId, Assert.Single(body.GetProperty("expenseCategories").EnumerateArray()).GetProperty("userId").GetInt32());
+        var expenseBucket = Assert.Single(body.GetProperty("consolidatedExpenseCategories").EnumerateArray());
+        Assert.Equal(familyCategoryId, expenseBucket.GetProperty("categoryId").GetInt32());
+        Assert.Equal("Groceries", expenseBucket.GetProperty("name").GetString());
+        Assert.Equal(25m, expenseBucket.GetProperty("amount").GetDecimal());
+        var expenseParticipant = Assert.Single(expenseBucket.GetProperty("participants").EnumerateArray());
+        Assert.Equal(linkedId, expenseParticipant.GetProperty("userId").GetInt32());
+        Assert.Equal(25m, expenseParticipant.GetProperty("amount").GetDecimal());
+        Assert.False(expenseParticipant.TryGetProperty("sourceCategories", out _));
+        var incomeBucket = Assert.Single(body.GetProperty("consolidatedIncomeCategories").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, incomeBucket.GetProperty("categoryId").ValueKind);
+        var incomeParticipant = Assert.Single(incomeBucket.GetProperty("participants").EnumerateArray());
+        Assert.Equal(masterId, incomeParticipant.GetProperty("userId").GetInt32());
+        var incomeSource = Assert.Single(incomeParticipant.GetProperty("sourceCategories").EnumerateArray());
+        Assert.Equal(masterCategory, incomeSource.GetProperty("categoryId").GetInt32());
+        Assert.Equal(100m, incomeSource.GetProperty("amount").GetDecimal());
         Assert.Empty(body.GetProperty("missingRates").EnumerateArray());
         await AssertGenericNotFound(await linked.GetAsync("/api/reports/family"));
         await AssertGenericNotFound(await unrelated.GetAsync("/api/reports/family"));
