@@ -33,6 +33,7 @@ const ReportBudgetSpending = React.lazy(() => import("./pages/Reports/ReportBudg
 const ReportMonthlyHistory = React.lazy(() => import("./pages/Reports/ReportMonthlyHistory"));
 const ReportList = React.lazy(() => import("./pages/Reports/ReportList"));
 const NotFound = React.lazy(() => import('./pages/NotFound'));
+const Landing = React.lazy(() => import('./pages/Landing'));
 const Login = React.lazy(() => import('./pages/Login'));
 const Register = React.lazy(() => import('./pages/Register'));
 const Profile = React.lazy(() => import('./pages/Profile'));
@@ -45,6 +46,7 @@ const PageFallback = () => (
 
 const App = () => {
     const dispatch = useAppDispatch();
+    const isInitializing = useAppSelector(s => s.auth.isInitializing);
     const accessToken = useAppSelector(s => s.auth.accessToken);
     const userId = useAppSelector(s => s.auth.user?.id);
     const selectedLinkedUserId = useAppSelector(s => s.linkedAccount.selectedLinkedUserId);
@@ -113,6 +115,9 @@ const App = () => {
                 <React.Suspense fallback={<PageFallback />}>
                     <Routes>
             {/* Public routes — accessible without authentication */}
+            <Route path="/" element={
+                isInitializing ? <PageFallback /> : accessToken ? <Navigate replace to="/dashboard" /> : <Landing />
+            } />
             <Route element={<AuthShell />}>
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
@@ -120,7 +125,6 @@ const App = () => {
 
             {/* Private routes — ProtectedRoute renders <Outlet /> or redirects to /login */}
             <Route element={<ProtectedRoute />}>
-                <Route path="/" element={<Navigate replace to="/dashboard" />} />
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/dashboard/family-categories" element={<FamilyReportCategories />} />
                 <Route path="/transactions" element={<Transactions />} />
